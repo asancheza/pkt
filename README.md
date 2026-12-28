@@ -1,192 +1,194 @@
 # pkt
 
-Explorador de paquetes en **Rust**, con **TUI y web local simultaneas**.
-Captura propia en Linux usando `AF_PACKET`: no ejecuta `tcpdump`, no enlaza
-`libpcap` y no depende de Wireshark.
+Packet explorer written in **Rust**, with **simultaneous TUI and local web views**.
+Its own Linux capture engine uses `AF_PACKET`: it does not run `tcpdump`, link
+against `libpcap`, or depend on Wireshark.
 
-## Compilar y ejecutar en Linux
+## Build and run on Linux
 
-Binarios estaticos para Linux amd64 y arm64 en
+Static Linux binaries for amd64 and arm64 are available in
 [Releases](https://github.com/asancheza/pkt/releases/tag/v0.3.0).
-El instalador descarga mediante HTTPS, comprueba SHA256SUMS e instala en
-`~/.local/bin`, sin sudo ni permisos de captura:
+The installer downloads over HTTPS, verifies SHA256SUMS, and installs into
+`~/.local/bin`, without sudo or capture permissions:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
   https://raw.githubusercontent.com/asancheza/pkt/v0.3.0/install.sh -o install-pkt.sh
-# Revisa el script antes de ejecutarlo.
+# Review the script before running it.
 sh install-pkt.sh
 pkt --trace google.com --web
 ```
 
-Los checksums detectan descargas corruptas; no son una firma independiente.
-Tambien puedes compilar desde el codigo:
+Checksums detect corrupted downloads; they are not an independent signature.
+You can also build from source:
 
-Requiere Rust estable con soporte de edition 2024 y una interfaz de red.
+Requires stable Rust with edition 2024 support and a network interface.
 
 ```sh
 cargo build --release
 ./target/release/pkt --interfaces
 ```
 
-La opcion recomendada es conceder solo `CAP_NET_RAW` al binario compilado.
-`setcap` normalmente viene en `libcap2-bin` (Debian/Ubuntu) o `libcap` (Fedora).
-Concede esta capacidad solo a un binario de confianza y limita quien puede
-ejecutarlo: cualquier usuario con acceso de ejecucion podra capturar.
+The recommended option is to grant only `CAP_NET_RAW` to the compiled binary.
+`setcap` is usually provided by `libcap2-bin` (Debian/Ubuntu) or `libcap` (Fedora).
+Grant this capability only to a trusted binary and restrict who can execute
+it: any user with execute permission will be able to capture traffic.
 
 ```sh
 sudo setcap cap_net_raw=ep ./target/release/pkt
 ./target/release/pkt --interface eth0 --tui --web
 ```
 
-Sustituye `eth0` por una interfaz de `--interfaces`, por ejemplo `wlan0` o `lo`.
-Al recompilar, vuelve a aplicar `setcap`. Para retirar el permiso:
+Replace `eth0` with an interface listed by `--interfaces`, such as `wlan0` or `lo`.
+Reapply `setcap` after rebuilding. To remove the permission:
 
 ```sh
 sudo setcap -r ./target/release/pkt
 ```
 
-Tambien puedes abrir el socket mediante `sudo` desde una cuenta normal:
+You can also open the socket using `sudo` from a regular user account:
 
 ```sh
 sudo ./target/release/pkt --interface eth0 --tui --web
 ```
 
-En ambos casos, despues de abrir el socket y antes de iniciar hilos, el programa
-descarta las capabilities. Con `sudo` tambien elimina los grupos suplementarios
-y cambia al UID/GID del usuario original. La TUI, el decodificador y el servidor
-no se ejecutan como root. Se rechaza una ejecucion directamente como root sin
-usuario original de `sudo`.
+In both cases, after opening the socket and before starting threads, the program
+drops its capabilities. With `sudo`, it also clears supplementary groups
+and switches to the original user's UID/GID. The TUI, decoder, and server
+do not run as root. Running directly as root without an original
+`sudo` user is rejected.
 
-La URL exacta aparece al arrancar y en el pie de la TUI:
-`http://127.0.0.1:8790/<token-aleatorio>/`. El token cambia en cada ejecucion;
-no uses solamente la raiz del servidor. Abre esa URL en el navegador.
+The exact URL appears at startup and in the TUI footer:
+`http://127.0.0.1:8790/<random-token>/`. The token changes on every run;
+do not use just the server root. Open that URL in your browser.
 
 ```sh
-# Solo terminal; es el modo predeterminado en una terminal interactiva
+# Terminal only; the default mode in an interactive terminal
 ./target/release/pkt -i eth0
 
-# Solo web; puerto automatico si el habitual esta ocupado
+# Web only; automatically select an available port
 ./target/release/pkt -i eth0 --web --port 0
 
-# Ambas vistas, con filtro de visualizacion inicial
+# Both views, with an initial display filter
 ./target/release/pkt -i eth0 --tui --web --filter "tcp 443"
 
-# Hasta 1024 bytes por paquete en lugar de los 256 predeterminados
+# Up to 1024 bytes per packet instead of the default 256
 ./target/release/pkt -i eth0 --snaplen 1024 --web
 ```
 
-## Interfaz
+## Interface
 
-- TUI: `q` salir, `Space` pausar la vista, `/` editar filtro, `Enter` terminar
-  edicion, `Esc` limpiar filtro fuera de edicion, flechas o `j/k` seleccionar,
-  `g` primer paquete retenido, `G` seguir el ultimo.
-- Web: filtros por protocolo, busqueda, seleccion de paquetes, capas
-  decodificadas, bytes hex/ASCII, actividad y exportacion JSON. Navegacion
-  Packets / Connections / Investigate domain, inspector redimensionable y
-  paleta de comandos con Ctrl-K / Cmd-K.
-- `Ctrl-C` cierra la captura y las dos vistas.
+- TUI: `q` quit, `Space` pause the view, `/` edit the filter, `Enter` finish
+  editing, `Esc` clear the filter when not editing, arrow keys or `j/k` select,
+  `g` select the first retained packet, `G` follow the latest.
+- Web: protocol filters, search, packet selection, decoded layers,
+  hex/ASCII bytes, activity, and JSON export. Packets / Connections /
+  Investigate domain navigation, a resizable inspector, and a
+  Ctrl-K / Cmd-K command palette.
+- `Ctrl-C` stops capture and closes both views.
 
-**Pausar la vista no detiene la captura.** Los filtros son locales, no filtros
-BPF: cada termino debe aparecer en protocolo, origen, destino o informacion.
-No reducen el trafico recibido por el motor. La web muestra hasta 400 filas
-coincidentes y busca sobre sus ultimos 2000 paquetes recibidos; la TUI busca sobre
-los ultimos 2000 retenidos por el motor. Se advierte si el navegador se queda
-atras respecto a esa ventana.
+**Pausing the view does not stop capture.** Filters are local, not
+BPF filters: every term must appear in the protocol, source, destination, or
+information fields. They do not reduce traffic received by the engine. The web
+view shows up to 400 matching rows and searches its last 2000 received packets;
+the TUI searches the last 2000 packets retained by the engine. A warning appears
+if the browser falls behind that window.
 
-## Investigar un dominio
+## Investigate a domain
 
 ```sh
-# DNS -> TCP -> TLS verificado -> HEAD /; informe JSON por stdout
+# DNS -> TCP -> verified TLS -> HEAD /; JSON report on stdout
 pkt --trace google.com
 
-# Panel sin captura ni CAP_NET_RAW; precarga el nombre, no envia sondas hasta pulsar
+# Dashboard without capture or CAP_NET_RAW; preloads the name, probes only on request
 pkt --trace google.com --web
 
-# Captura y diagnostico activo desde la pestana Investigate domain
+# Capture and active diagnostics from the Investigate domain tab
 pkt -i eth0 --web
 ```
 
-La linea temporal muestra DNS, conexion TCP, TLS con certificado y hostname
-verificados, primer byte y respuesta HTTP. La ruta utiliza sondas UDP IPv4 con
-TTL creciente y la cola de errores ICMP de Linux: hasta 24 saltos, una sonda
-por salto y 500 ms de espera. No necesita ejecutar traceroute. Los saltos sin
-respuesta no demuestran una averia. Usa la ruta del sistema, no fuerza la
-interfaz de captura. IPv6 admite HTTPS pero no ruta de saltos.
+The timeline shows DNS, TCP connection, TLS with certificate and hostname
+verification, first byte, and HTTP response. Route tracing uses IPv4 UDP probes
+with increasing TTL and the Linux ICMP error queue: up to 24 hops, one probe
+per hop, and a 500 ms timeout. It does not need to run traceroute. Unanswered
+hops do not prove a failure. It uses the system route rather than forcing the
+capture interface. IPv6 supports HTTPS, but not hop tracing.
 
-Solo se investigan hostnames resueltos a direcciones publicas. Se fija una
-direccion validada para evitar una segunda resolucion durante la conexion.
-Cada solicitud activa DNS, HTTPS y sondas de red; no es captura pasiva.
-Los redirects se muestran sin seguirlos; no carga recursos ni descifra trafico
-capturado. El tiempo HTTP incluye el del primer byte. El historial conserva
-ocho informes solo en memoria del navegador; puede exportarse JSON.
+Only hostnames resolving to public addresses can be investigated. A validated
+address is pinned to avoid a second lookup during connection.
+Each request triggers DNS, HTTPS, and network probes; this is not passive capture.
+Redirects are displayed without being followed; the tool does not load resources
+or decrypt captured traffic. HTTP timing includes time to first byte. History
+keeps eight reports only in browser memory; reports can be exported as JSON.
 
-Cada fase de la investigacion tiene un **inspector desplegable**: direcciones
-resueltas y politica DNS, endpoint/puerto TCP, SNI, version y cipher suite TLS,
-ALPN y datos del certificado (subject, issuer, validez, SAN y serial).
-HTTP incluye la peticion enviada, cabeceras finales, bytes e informativas.
-Las cookies, autorizaciones, nonces CSP y cabeceras con token/api-key/secret se redactan
-antes de enviarse al navegador o exportarse; revisa los demas campos antes
-de compartir. No se inventan TTLs DNS ni una cadena CNAME: el resolver del
-sistema no los expone. En Linux cada salto permite inspeccionar tipo y codigo
-ICMP recibidos, sin sustituir una ausencia de respuesta por datos ficticios.
+Each investigation phase has an **expandable inspector**: resolved addresses
+and DNS policy, TCP endpoint/port, SNI, TLS version and cipher suite,
+ALPN, and certificate details (subject, issuer, validity, SAN, and serial number).
+HTTP includes the outgoing request, final headers, bytes, and informational responses.
+Cookies, authorization values, CSP nonces, and headers containing token/api-key/secret
+are redacted before being sent to the browser or exported; review the other fields
+before sharing. DNS TTLs and CNAME chains are not fabricated: the system resolver
+does not expose them. On Linux, each hop lets you inspect the received ICMP type
+and code, without replacing missing responses with fictitious data.
 
-Connections agrupa TCP/UDP bidireccionalmente por endpoints, muestra bytes,
-numero de paquetes, intervalo y flags observados, y permite abrir sus paquetes.
-Todo corresponde a los **2000 paquetes retenidos**, no a una sesion TCP completa.
-Un mismo 5-tuple reutilizado puede aparecer en el mismo grupo. No se infieren
-retransmisiones ni se afirma reconstruccion de streams. El boton de correlacion
-del dominio filtra IPs observadas: no prueba que cada paquete pertenezca a esa
-solicitud, especialmente en IPs compartidas.
+Connections groups TCP/UDP traffic bidirectionally by endpoint, shows bytes,
+packet counts, time ranges, and observed flags, and lets you open its packets.
+Everything refers to the **2000 retained packets**, not a complete TCP session.
+A reused 5-tuple may appear in the same group. Retransmissions are not inferred,
+and stream reconstruction is not claimed. The domain correlation button filters
+observed IPs: it does not prove that every packet belongs to that request,
+especially with shared IPs.
 
-## Abrir una captura existente
+## Open an existing capture
 
-El lector PCAP tambien esta implementado desde cero. Acepta PCAP clasico 2.4,
-ambos endianness y timestamps micro/nanosegundos, con Ethernet, raw IP o Linux
-cooked v1/v2. **No admite PCAPNG**.
+The PCAP reader is also implemented from scratch. It accepts classic PCAP 2.4,
+both byte orders, and microsecond/nanosecond timestamps, with Ethernet, raw IP,
+or Linux cooked v1/v2. **PCAPNG is not supported**.
 
 ```sh
 ./target/release/pkt --read captura.pcap --tui --web
 ```
 
-No requiere permisos de captura. En macOS se puede compilar y usar este modo
-offline, pero **la captura en vivo es exclusivamente para Linux**. El archivo
-se ingiere sin reproducir sus tiempos originales y queda disponible hasta salir.
-La interfaz lo marca como archivo offline, no como trafico en vivo.
+No capture permissions are required. On macOS, you can build and use this
+offline mode, but **live capture is Linux-only**. The file is ingested
+without replaying its original timing and remains available until you quit.
+The interface labels it as an offline file, not live traffic.
 
-## Alcance y privacidad
+## Scope and privacy
 
-Decodifica Ethernet, VLAN, ARP, IPv4/IPv6, extensiones IPv6 habituales, TCP, UDP,
-cabeceras DNS sobre UDP e ICMP/ICMPv6. No hace resolucion DNS inversa, reensamblado
-de flujos TCP/IP, validacion de checksums ni descifrado TLS/QUIC. No identifica
-HTTP/HTTPS solo por el numero de puerto. Los fragmentos no iniciales no se
-interpretan como cabeceras de transporte.
+Decodes Ethernet, VLAN, ARP, IPv4/IPv6, common IPv6 extensions, TCP, UDP,
+DNS headers over UDP, and ICMP/ICMPv6. It does not perform reverse DNS lookups,
+TCP/IP stream reassembly, checksum validation, or TLS/QUIC decryption. It does
+not identify HTTP/HTTPS solely by port number. Non-initial fragments are not
+interpreted as transport headers.
 
-La captura pasiva no activa modo promiscuo ni inyecta paquetes. Las
-investigaciones activas si envian solicitudes HTTPS y sondas UDP. `AF_PACKET` observa solo el
-namespace de red e interfaz seleccionados. Loopback puede producir copias de
-entrada/salida del mismo paquete; no se deduplican. En enlaces no Ethernet ni
-raw IP se muestran los bytes sin afirmar que estan decodificados.
-En captura en vivo se excluyen del visor los flujos hacia/desde el puerto
-loopback del propio panel web, para evitar que sus consultas generen trafico
-recursivo en la interfaz. No se altera un archivo PCAP abierto offline.
+Passive capture does not enable promiscuous mode or inject packets. Active
+investigations do send HTTPS requests and UDP probes. `AF_PACKET` observes only
+the selected network namespace and interface. Loopback may produce incoming
+and outgoing copies of the same packet; they are not deduplicated. On links
+that are neither Ethernet nor raw IP, bytes are displayed without claiming
+they have been decoded.
+During live capture, flows to/from the web dashboard's own loopback port are
+excluded from the viewer so its requests do not generate recursive traffic
+in the interface. An offline PCAP file is not modified.
 
-Los contadores de volumen usan la longitud del paquete en el socket, no solo
-los bytes retenidos. Las estadisticas de protocolos son acumuladas. La actividad
-mide la ingesta de los ultimos 60 segundos; los drops son los informados por
-`PACKET_STATISTICS`, separados de los paquetes que salen de la ventana de UI.
+Traffic volume counters use the packet length reported by the socket, not just
+the retained bytes. Protocol statistics are cumulative. Activity measures
+ingestion over the last 60 seconds; drops are those reported by
+`PACKET_STATISTICS`, separate from packets leaving the UI window.
 
-Se conservan como maximo 2000 paquetes, 256 bytes por paquete por defecto
-(`--snaplen 64..65535`). **Los bytes pueden contener datos sensibles o trafico
-sin cifrar.** No se guardan capturas automaticamente ni se envian datos a
-servicios externos. Exportar JSON incluye los bytes retenidos de todos los
-paquetes coincidentes en la ventana del navegador, no solo las 400 filas.
+At most 2000 packets are retained, with 256 bytes per packet by default
+(`--snaplen 64..65535`). **Bytes may contain sensitive data or unencrypted
+traffic.** Captures are not saved automatically, and data is not sent to
+external services. JSON export includes the retained bytes of all matching
+packets in the browser window, not just the 400 displayed rows.
 
-La web solo escucha en IPv4 loopback, exige una ruta aleatoria y no habilita
-CORS. No expongas el puerto ni compartas su URL; el token no protege frente a
-otros procesos del mismo usuario. Solo captura redes y equipos autorizados.
+The web server listens only on IPv4 loopback, requires a random path, and does
+not enable CORS. Do not expose the port or share its URL; the token does not
+protect against other processes running as the same user. Capture only
+networks and devices you are authorized to monitor.
 
-## Desarrollo
+## Development
 
 ```sh
 cargo fmt --check
@@ -194,27 +196,27 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-Las pruebas usan paquetes sinteticos y archivos temporales; no requieren root
-ni leen trafico real.
+Tests use synthetic packets and temporary files; they do not require root
+or read real traffic.
 
-## Web del proyecto / GitHub Pages
+## Project website / GitHub Pages
 
-La landing y la documentacion estatica estan en `docs/`, independientes del
-panel de captura de `web/`. No requieren dependencias ni compilacion:
+The landing page and static documentation live in `docs/`, separate from
+the capture dashboard in `web/`. They require no dependencies or build step:
 
 ```sh
 python3 -m http.server 8080 --bind 127.0.0.1 --directory docs
 ```
 
-Abre `http://127.0.0.1:8080/`. Las imagenes muestran la aplicacion real con un
-PCAP generado de direcciones de documentacion, no trafico privado. La captura
-de diagnostico muestra una solicitud activa real a google.com.
-El selector de tema solo cambia la web del proyecto, no la aplicacion instalada.
+Open `http://127.0.0.1:8080/`. Images show the real application using a
+PCAP generated with documentation addresses, not private traffic. The
+diagnostics screenshot shows a real active request to google.com.
+The theme switcher changes only the project website, not the installed application.
 
-Web publicada: [pkt](https://alejandrosanchezacosta.com/pkt/).
-El repositorio [asancheza/pkt](https://github.com/asancheza/pkt) contiene
-el motor Rust, TUI, panel local, instalador y la web del proyecto.
+Published website: [pkt](https://alejandrosanchezacosta.com/pkt/).
+The [asancheza/pkt](https://github.com/asancheza/pkt) repository contains
+the Rust engine, TUI, local dashboard, installer, and project website.
 
-GitHub Pages sirve la carpeta `/docs` de la rama `main`, con HTTPS activado,
-`.nojekyll` y rutas relativas. El panel local de captura es independiente
-de esta web estatica.
+GitHub Pages serves the `/docs` directory from the `main` branch, with HTTPS
+enabled, `.nojekyll`, and relative paths. The local capture dashboard is
+independent of this static website.
