@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The pkt field guide: native Linux capture, build instructions, CAP_NET_RAW permissions, TUI shortcuts, local web inspection, PCAP files, and privacy boundaries.">
+  <meta name="color-scheme" content="dark light">
+  <title>Documentation — pkt</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <nav class="container nav" aria-label="Main navigation">
+      <a class="brand" href="index.html" aria-label="pkt home"><img src="favicon.svg" width="29" height="29" alt=""><span>pkt</span></a>
+      <div class="nav-links"><a href="index.html#product">Product</a><a href="index.html#workflow">Workflow</a><a href="guide.html" aria-current="page">Documentation</a></div>
+      <div class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch to light theme" hidden>
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10Z"/></svg>
+        </button>
+        <a class="button button-small" href="#installation">Get started <span aria-hidden="true">↗</span></a>
+      </div>
+    </nav>
+  </header>
+
+  <div class="docs-shell container">
+    <nav class="docs-sidebar" aria-label="On this page">
+      <p class="eyebrow">THE FIELD GUIDE</p>
+      <a href="#overview" aria-current="location">Overview</a>
+      <a href="#installation">Build &amp; first run</a>
+      <a href="#permissions">Capture permissions</a>
+      <a href="#interfaces">Terminal &amp; web</a>
+      <a href="#filters">Display filters</a>
+      <a href="#pcap">Offline PCAP files</a>
+      <a href="#limits">Counters &amp; retention</a>
+      <a href="#limitations">Capabilities &amp; limits</a>
+      <a href="#privacy">Privacy &amp; safety</a>
+      <a href="#troubleshooting">Troubleshooting</a>
+      <a href="#pages">This website &amp; Pages</a>
+      <a href="index.html" class="back-home">← Back to the project</a>
+    </nav>
+
+    <main id="main" class="docs-content">
+      <div class="docs-title">
+        <p class="eyebrow"><span></span> PKT / DOCUMENTATION / v0.1.0</p>
+        <h1>A closer look,<br>from the first packet.</h1>
+        <p class="lead">Everything you need to build pkt, open a capture, and understand what you're looking at. Including where the boundaries are.</p>
+      </div>
+
+      <section id="overview" class="docs-section">
+        <h2>One engine. Two ways to explore.</h2>
+        <p>pkt is a Rust packet explorer with a native Linux <code>AF_PACKET</code> capture engine, an original packet decoder, a keyboard-first terminal interface, and a local web interface. It does not execute tcpdump or use libpcap.</p>
+        <p>The capture and both views run in one process. There is no hosted capture service, cloud account, or remote collector.</p>
+        <div class="callout"><p><strong>This is the project website, not the capture application.</strong> The landing-page layouts are illustrations with synthetic data. To inspect real traffic, run pkt on your own Linux machine and open its local interface.</p></div>
+      </section>
+
+      <section id="installation" class="docs-section">
+        <h2>Build &amp; first run</h2>
+        <p>Use a current stable Rust toolchain supporting edition 2024. From a checkout of the pkt project on Linux:</p>
+        <div class="code-window"><div class="code-title"><span>Build and find your network interface</span><button class="copy-button" type="button" data-copy="build-code" hidden>Copy</button></div><pre><code id="build-code">cargo build --release
+./target/release/pkt --interfaces</code></pre></div>
+        <p>Choose an interface from the list, such as <code>eth0</code>, <code>wlan0</code>, or <code>lo</code>. Grant capture permission, then start both interfaces:</p>
+        <div class="code-window"><div class="code-title"><span>Linux / from the project directory</span><button class="copy-button" type="button" data-copy="first-run-code" hidden>Copy</button></div><pre><code id="first-run-code">sudo setcap cap_net_raw=ep ./target/release/pkt
+./target/release/pkt -i eth0 --tui --web</code></pre></div>
+        <p>Replace <code>eth0</code> with your chosen interface. pkt prints a loopback URL with a random session token. Open the complete URL in your browser.</p>
+        <p>There is no release installer or published binary download workflow yet. Build from the project source rather than using an unprovided install script.</p>
+      </section>
+
+      <section id="permissions" class="docs-section">
+        <h2>Capture permissions</h2>
+        <p>Opening an <code>AF_PACKET</code> raw socket requires <code>CAP_NET_RAW</code>. The recommended approach grants that single capability to the compiled binary. <code>setcap</code> is usually provided by <code>libcap2-bin</code> on Debian/Ubuntu or <code>libcap</code> on Fedora.</p>
+        <div class="callout"><p><strong>Only grant this capability to a trusted binary.</strong> Anyone who can execute that binary can use its capture permission. Rebuilding replaces the executable, so reapply the capability after a build if needed.</p></div>
+        <p>Alternatively, launch through <code>sudo</code> from your normal account:</p>
+        <div class="code-window"><div class="code-title"><span>Alternative startup</span><button class="copy-button" type="button" data-copy="sudo-code" hidden>Copy</button></div><pre><code id="sudo-code">sudo ./target/release/pkt -i eth0 --tui --web</code></pre></div>
+        <p>pkt opens the capture descriptor before starting the interfaces or capture thread. With sudo, it then removes supplementary groups and switches to the original user's UID/GID. On Linux it clears capabilities and sets <code>no_new_privs</code>. Packet parsing, the TUI, and the web server run without root privileges.</p>
+        <p>Direct root execution without a non-root sudo account is refused. To remove an assigned file capability:</p>
+        <div class="code-window"><div class="code-title"><span>Revoke capture permission</span><button class="copy-button" type="button" data-copy="revoke-code" hidden>Copy</button></div><pre><code id="revoke-code">sudo setcap -r ./target/release/pkt</code></pre></div>
+      </section>
+
+      <section id="interfaces" class="docs-section">
+        <h2>Terminal &amp; local web</h2>
+        <p>In an interactive terminal, the TUI is the default. <code>--web</code> selects only the web interface. Pass both flags to run both views simultaneously.</p>
+        <div class="code-window"><div class="code-title"><span>Choose your workspace</span><button class="copy-button" type="button" data-copy="interface-code" hidden>Copy</button></div><pre><code id="interface-code"># Terminal only
+./target/release/pkt -i eth0 --tui
+
+# Local web only; choose a free port automatically
+./target/release/pkt -i eth0 --web --port 0
+
+# Both views
+./target/release/pkt -i eth0 --tui --web</code></pre></div>
+        <h3>Terminal shortcuts</h3>
+        <div class="reference-table-wrap"><table class="reference-table"><thead><tr><th>Key</th><th>Action</th></tr></thead><tbody>
+          <tr><td><kbd>q</kbd></td><td>Quit capture and both views, outside filter editing.</td></tr>
+          <tr><td><kbd>Ctrl</kbd> + <kbd>C</kbd></td><td>Quit from either terminal mode.</td></tr>
+          <tr><td><kbd>Space</kbd></td><td>Pause or resume the displayed packet window.</td></tr>
+          <tr><td><kbd>/</kbd></td><td>Edit the display filter.</td></tr>
+          <tr><td><kbd>Enter</kbd> / <kbd>Esc</kbd></td><td>Finish editing; Esc outside editing clears the filter.</td></tr>
+          <tr><td><kbd>↑</kbd> / <kbd>↓</kbd> or <kbd>k</kbd> / <kbd>j</kbd></td><td>Select a packet to inspect.</td></tr>
+          <tr><td><kbd>g</kbd> / <kbd>G</kbd></td><td>Select the first retained packet / follow the latest.</td></tr>
+        </tbody></table></div>
+        <h3>Web inspection</h3>
+        <p>The local web view provides protocol buttons, a text filter, packet selection, decoded layers, a hex/ASCII inspector, ingestion activity, and JSON export. Keyboard shortcuts include <kbd>/</kbd> to focus the filter, <kbd>Space</kbd> to pause the view outside controls, and arrow keys to select packets.</p>
+        <p>The URL has the form <code>http://127.0.0.1:8790/&lt;session-token&gt;/</code>. Copy the exact URL printed at startup, including its token and trailing slash. The bare root is not the application.</p>
+        <div class="callout"><p><strong>Pausing a view does not stop capture.</strong> New packets continue entering the bounded memory window. Resume to return to the current retained traffic.</p></div>
+      </section>
+
+      <section id="filters" class="docs-section">
+        <h2>Display filters</h2>
+        <p>Filters match text in the protocol, source, destination, or information fields. Terms are case-insensitive and combined with AND. They are <strong>not BPF expressions</strong>, and they do not reduce traffic received by the engine.</p>
+        <div class="reference-table-wrap"><table class="reference-table"><thead><tr><th>Filter</th><th>Meaning</th></tr></thead><tbody>
+          <tr><td><code>dns</code></td><td>Packets whose displayed fields contain “dns”.</td></tr>
+          <tr><td><code>tcp 443</code></td><td>Packets matching both “tcp” and “443”.</td></tr>
+          <tr><td><code>192.0.2.10</code></td><td>Packets mentioning the example address.</td></tr>
+          <tr><td><code>syn</code></td><td>TCP summaries containing a SYN flag.</td></tr>
+        </tbody></table></div>
+        <p>Port matching is textual: <code>443</code> can also match part of another port or field. The web's protocol buttons apply an additional exact protocol filter to its local window.</p>
+        <div class="code-window"><div class="code-title"><span>Set an initial filter for both views</span><button class="copy-button" type="button" data-copy="filter-code" hidden>Copy</button></div><pre><code id="filter-code">./target/release/pkt -i eth0 --tui --web --filter "tcp 443"</code></pre></div>
+      </section>
+
+      <section id="pcap" class="docs-section">
+        <h2>Offline PCAP files</h2>
+        <p>The original PCAP reader accepts classic PCAP 2.4 with either endianness and microsecond or nanosecond timestamps. Supported link formats are Ethernet, raw IP, and Linux cooked v1/v2. <strong>PCAPNG is not supported.</strong></p>
+        <div class="code-window"><div class="code-title"><span>Open an existing capture</span><button class="copy-button" type="button" data-copy="pcap-code" hidden>Copy</button></div><pre><code id="pcap-code">./target/release/pkt --read capture.pcap --tui --web</code></pre></div>
+        <p>No capture permission is needed for offline use. The file is ingested without replaying its original timing. The last 2,000 packets remain available until you quit; an offline file is clearly labeled in the interface.</p>
+        <p>You can compile pkt and inspect supported PCAP files on macOS, but live capture is Linux-only. The web export is JSON, not a PCAP writer.</p>
+      </section>
+
+      <section id="limits" class="docs-section">
+        <h2>Counters &amp; retained data</h2>
+        <ul>
+          <li><strong>Packet and protocol counts</strong> accumulate across the capture session, including packets no longer retained.</li>
+          <li><strong>Traffic volume</strong> uses the packet's original socket-reported length, not only its retained bytes.</li>
+          <li><strong>Retention</strong> is limited to 2,000 packets, with 256 bytes retained per live packet by default. Change the per-packet limit with <code>--snaplen</code>, from 64 to 65,535 bytes.</li>
+          <li><strong>Activity</strong> shows ingestion across the last 60 seconds. In offline mode this is file ingestion, not historical network speed.</li>
+          <li><strong>Kernel drops</strong> come from Linux <code>PACKET_STATISTICS</code>. They are separate from packets leaving a UI window.</li>
+        </ul>
+        <p>The TUI filters the engine's retained 2,000-packet window. Each browser filters its own last 2,000 received packets and renders at most 400 matching rows. If polling falls behind, the web reports skipped packets separately.</p>
+        <p>JSON export includes all matches in that browser's window, not only the 400 rendered rows. It includes the retained packet bytes.</p>
+      </section>
+
+      <section id="limitations" class="docs-section">
+        <h2>Capabilities &amp; limits</h2>
+        <p>The decoder supports Ethernet, VLAN, ARP, IPv4/IPv6, common IPv6 extension headers, TCP, UDP, DNS headers over UDP, and ICMP/ICMPv6. It marks truncation and avoids treating non-initial fragments as transport headers.</p>
+        <p>pkt does not perform TCP/IP reassembly, checksum validation, reverse DNS resolution, TLS/QUIC decryption, browser request reconstruction, active domain tracing, or router-hop traceroute in v0.1.0. TCP port 443 is not labeled HTTPS simply because of its port.</p>
+        <p>Capture visibility is restricted to the selected interface and the process's network namespace. Loopback can produce incoming/outgoing copies of the same packet; they are not deduplicated. Unrecognized link-layer formats remain available as bytes rather than being presented as successfully decoded.</p>
+        <p>During live capture, traffic to and from the local dashboard's own loopback port is excluded from the display to prevent recursive capture of its HTTP polling. Offline files are not changed.</p>
+      </section>
+
+      <section id="privacy" class="docs-section">
+        <h2>Privacy &amp; safety</h2>
+        <p><strong>Only inspect traffic you are authorized to capture.</strong> Retained bytes can contain sensitive data, including unencrypted payloads. Treat the screen, any exported JSON, and the local URL accordingly.</p>
+        <ul>
+          <li>The app binds its web server to IPv4 loopback, <code>127.0.0.1</code>, and generates a new random URL token each session.</li>
+          <li>It does not enable CORS, promiscuous mode, or packet injection.</li>
+          <li>It does not automatically write captures or send them to an external service.</li>
+          <li>It drops elevated privileges after opening the capture descriptor.</li>
+          <li>The URL token is not protection against other processes running as your user. Do not expose or proxy the port, or share its token.</li>
+        </ul>
+        <p>This static website does not connect to your local pkt process, request capture privileges, or capture traffic. Its only stored preference is the website's light/dark theme in your browser's local storage.</p>
+      </section>
+
+      <section id="troubleshooting" class="docs-section">
+        <h2>Troubleshooting</h2>
+        <details><summary>“Cannot open AF_PACKET” or permission denied</summary><p>Confirm you're on Linux. Apply <code>CAP_NET_RAW</code> to the exact executable you run, or launch it with sudo from a normal account. A rebuild can remove file capabilities. In a container, the selected network namespace and granted capabilities also determine what you can capture.</p></details>
+        <details><summary>The browser root returns 404</summary><p>This is expected. Use the complete startup URL, including its random session-token path and trailing slash. If the port is occupied, restart with <code>--web --port 0</code> to choose a free port.</p></details>
+        <details><summary>No packets are visible</summary><p>Check <code>--interfaces</code>, select the active interface, and clear the display filter. In containers, pkt sees the container's network namespace rather than the host by default. Paused views are snapshots; resume to see the current retained window.</p></details>
+        <details><summary>The capture is truncated or an exported file is larger than expected</summary><p>The default live snaplen is 256 bytes. Increase it explicitly if you need more retained data. JSON includes hex/ASCII text, metadata, and all matching retained packets, so its file size is not the original wire-byte count.</p></details>
+        <details><summary>Can I enter google.com and get its complete journey?</summary><p>Not in v0.1.0. Passive packet inspection is implemented; an active DNS → TCP → TLS → HTTP timeline and router-hop tracing are not. HTTPS application data is not decrypted by the capture engine.</p></details>
+      </section>
+
+      <section id="pages" class="docs-section">
+        <h2>This website &amp; GitHub Pages</h2>
+        <p>The project site is plain HTML, CSS, and JavaScript in <code>docs/</code>, with relative asset paths and a <code>.nojekyll</code> file. It needs no package install, build step, backend, or external CDN.</p>
+        <p>To preview it locally from the project directory:</p>
+        <div class="code-window"><div class="code-title"><span>Development preview, not the capture server</span><button class="copy-button" type="button" data-copy="preview-code" hidden>Copy</button></div><pre><code id="preview-code">python3 -m http.server 8080 --bind 127.0.0.1 --directory docs</code></pre></div>
+        <p>Open <code>http://127.0.0.1:8080/</code>. No packets are captured by this server.</p>
+        <p><strong>Publishing is a separate, explicit step.</strong> Once the project is in its intended GitHub repository, choose Settings → Pages → Deploy from a branch, select the branch containing the site, and select <code>/docs</code>. Nothing on this website creates a repository, pushes code, or enables Pages automatically.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="index.html#product">Product</a><a href="guide.html">Documentation</a><a href="#privacy">Privacy</a></div><span class="footer-meta">v0.1.0 <span>·</span> Project website, not a capture service.</span></footer>
+  <div id="site-status" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
