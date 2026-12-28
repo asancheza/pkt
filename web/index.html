@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>pkt / Packet explorer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231a3027'/%3E%3Cpath d='M8 33h12l7-17 10 32 7-15h12' fill='none' stroke='%2389efb2' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#0e1216;--panel:#141a20;--line:#273039;--muted:#8b98a6;--text:#e3eaf0;--green:#99efb6;--blue:#8ebeff;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input{font:inherit}button{cursor:pointer;color:var(--text);border:1px solid var(--line);border-radius:7px;background:#1a222a;padding:9px 13px}button:hover{border-color:#5b7567}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offset:3px}button.primary{color:#102018;background:var(--green);border-color:var(--green);font-weight:650}button[aria-pressed=true]{color:var(--green);border-color:var(--green)}header{height:80px;padding:0 30px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px}.logo{width:37px;height:37px;color:var(--green);background:#20332a;border:1px solid #3b5747;border-radius:10px;display:grid;place-items:center}.brand{font:700 29px var(--mono);letter-spacing:-2px}.divider{height:24px;width:1px;background:var(--line);margin:0 9px}.eyebrow{font-size:10px;color:var(--muted);letter-spacing:1.9px;font-weight:650}.sub{color:var(--muted);margin-top:5px;font-size:12px}.spacer{flex:1}.pill{font:11px var(--mono);padding:7px 10px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:7px}.workspace{padding:27px 30px 18px;max-width:2000px;margin:auto}.title-row{display:flex;align-items:center;gap:10px;margin-bottom:23px}h1{font-size:23px;font-weight:550;letter-spacing:-.7px;margin:0}p{margin:7px 0 0;color:var(--muted)}.actions{display:flex;gap:9px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}.card{padding:17px 19px;background:var(--panel);border:1px solid var(--line);border-radius:9px;min-height:110px}.metric{font:500 27px var(--mono);margin-top:12px;letter-spacing:-1px}.metric small{font-size:12px;color:var(--muted);letter-spacing:0;margin-left:6px}.card-bottom{font-size:11px;color:var(--muted);margin-top:8px}.activity{display:flex;gap:10px;align-items:flex-end}.activity .metric{min-width:100px}#spark{width:100%;height:43px;overflow:visible}.filter-row{display:flex;align-items:center;gap:10px;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:var(--panel);margin-bottom:13px}.filter-icon{color:var(--green);font:18px var(--mono)}input{min-width:0;flex:1;border:0;background:none;color:var(--text);font-family:var(--mono);outline:none;padding:5px}input::placeholder{color:#6e7c89}kbd{font:11px var(--mono);border:1px solid #3b4650;padding:2px 6px;border-radius:4px;color:var(--muted)}.chips{display:flex;gap:7px;margin-bottom:17px;flex-wrap:wrap}.chip{padding:5px 11px;font:11px var(--mono);border-radius:5px}.chip.active{color:var(--green);background:#21372b;border-color:#47624e}.chip span{color:var(--muted);margin-left:7px}.capture{border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}.table-top{display:flex;gap:10px;align-items:center;padding:13px 15px;border-bottom:1px solid var(--line)}.table-title{font-size:12px;font-weight:600}.tiny{color:var(--muted);font:10px var(--mono)}.scroll{height:clamp(210px,36vh,470px);overflow:auto}table{width:100%;border-collapse:collapse;table-layout:fixed;font:11px var(--mono)}th{position:sticky;top:0;background:#1a2128;color:var(--muted);font-size:10px;letter-spacing:.5px;text-align:left;z-index:1}th,td{padding:10px 12px;border-bottom:1px solid #242c34;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}th:nth-child(1){width:66px}th:nth-child(2){width:115px}th:nth-child(3),th:nth-child(4){width:20%}th:nth-child(5){width:82px}th:nth-child(6){width:70px}tbody tr{cursor:pointer}tbody tr:hover{background:#1d2930}tbody tr[aria-selected=true]{background:#223a31;box-shadow:inset 3px 0 var(--green)}.proto{padding:3px 6px;border-radius:4px;font-size:10px;color:#aab8c5;background:#26313b}.proto.TCP{color:#9bc5ff;background:#263648}.proto.UDP{color:#c7acfa;background:#332b44}.proto.DNS{color:#a7eec0;background:#244036}.proto.ARP{color:#f2d394;background:#403a2b}.proto.ICMP,.proto.ICMPv6{color:#efb0b7;background:#432d37}.empty{text-align:center;padding:75px 20px;color:var(--muted);font:12px var(--mono)}.inspect{display:grid;grid-template-columns:1fr 1.15fr;border-top:1px solid var(--line);min-height:190px}.pane{min-width:0}.pane:first-child{border-right:1px solid var(--line)}.pane-head{padding:13px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}.pane-body{padding:10px 15px;max-height:230px;overflow:auto;min-height:145px}.layer{display:flex;gap:12px;font:11px var(--mono);padding:7px 0;border-bottom:1px solid #222b33}.layer strong{color:var(--green);min-width:82px;font-weight:500}.layer span{overflow-wrap:anywhere;line-height:1.5;color:#b5c3cf}.placeholder{color:var(--muted);padding:32px 0;font:11px var(--mono)}pre{font:11px/1.9 var(--mono);margin:0;color:#aebfce;white-space:pre;tab-size:2}footer{display:flex;align-items:center;gap:18px;color:var(--muted);font:10px var(--mono);padding:14px 0}.notice{padding:11px 14px;border:1px solid #715644;background:#36291e;color:#f6cb98;border-radius:7px;margin-bottom:15px;line-height:1.6}.notice:empty{display:none}.muted{color:var(--muted)}.source{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}svg{display:block}@media(max-width:850px){header{padding:0 16px}.workspace{padding:20px 14px}.cards{grid-template-columns:repeat(2,1fr)}.inspect{grid-template-columns:1fr}.pane:first-child{border-right:0;border-bottom:1px solid var(--line)}.title-row{align-items:flex-start;flex-wrap:wrap}.title-row .spacer{display:none}.actions{margin-left:auto}.hide-small{display:none}.scroll{overflow:auto}table{min-width:850px}footer{flex-wrap:wrap;gap:10px}.source{max-width:150px}}@media(prefers-reduced-motion:no-preference){.dot.live{animation:pulse 2s infinite}@keyframes pulse{50%{opacity:.35}}}
+.activity #spark{min-width:0;flex:1;width:0;overflow:hidden}
+</style>
+<style>
+:root{--bg:#0b0b0e;--panel:#111115;--line:#282830;--muted:#9999a8;--text:#eeeef3;--green:#bbabf1;--blue:#9eb4df}
+body{padding-left:200px}header{height:62px;padding:0 25px;background:#101014}.logo{background:#242032;border-color:#514665;width:30px;height:30px}.brand{font-size:23px}.workspace{padding:27px 25px}.sidebar{position:fixed;inset:0 auto 0 0;width:200px;background:#101014;border-right:1px solid var(--line);padding:24px 12px;display:flex;flex-direction:column;gap:7px}.side-brand{display:flex;align-items:center;gap:10px;font:650 22px var(--mono);padding:0 10px 27px}.side-label{color:var(--muted);font-size:9px;letter-spacing:1px;padding:8px 10px}.sidebar button{text-align:left;border:0;background:transparent;color:var(--muted);padding:11px 12px}.sidebar button[aria-current=page]{background:#272136;color:#d4c6ff}.side-bottom{margin-top:auto;padding:15px 10px;color:var(--muted);font-size:10px;line-height:1.9}.sidebar kbd{float:right}.card{border-radius:7px;background:#111115}.metric{font-size:23px}.card .eyebrow{letter-spacing:1px;font-size:9px}.card{min-height:100px}.filter-row{padding:7px 12px}.capture{border-radius:7px}.scroll{height:36vh}button{background:#19191f;border-radius:5px;font-size:12px}button.primary{color:#211833;background:#cfbffa;border-color:#cfbffa}.chip.active{background:#292237;border-color:#59477b;color:#d8cafa}th{background:#19191f}th,td{border-color:#25252d;padding:9px 12px}tbody tr:hover{background:#1e1d27}tbody tr[aria-selected=true]{background:#272135}.layer{border-color:var(--line)}.layer span,pre{color:#bbb9cc}.inspect{display:flex;height:240px;min-height:160px;resize:vertical;overflow:auto}.pane{flex:1;overflow:auto}.pane:first-child{flex:0 0 auto;width:46%;min-width:190px;max-width:78%;resize:horizontal;overflow:auto}.pane-body{max-height:none;min-height:0}.proto.TCP{background:#232d40}.proto.DNS{background:#21342b}.proto.UDP{background:#30253c}.title-row p{font-size:12px}h1{font-size:23px}.flow-scroll{overflow:auto;max-height:65vh}.flow-table{table-layout:auto;min-width:780px}.flow-table th{width:auto}.flow-table td{max-width:230px}.flow-table tr:focus{outline:2px solid var(--green);outline-offset:-2px}.view-heading{display:flex;gap:10px;align-items:center;margin-bottom:18px}.view-heading h2{margin:0;font-size:17px;font-weight:550;letter-spacing:-.4px}.hint{color:var(--muted);font-size:11px;line-height:1.8}.trace-form{display:flex;gap:12px;padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}.trace-form input{border:1px solid var(--line);border-radius:5px;padding:11px;background:#0d0d11}.trace-report{margin-top:22px}.trace-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.trace-card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:22px}.trace-card h3{margin:0 0 17px;font-size:13px;font-weight:550}.stage{padding:12px 0;border-bottom:1px solid var(--line)}.stage-line{display:flex;justify-content:space-between;font:12px var(--mono);gap:10px}.stage p{font-size:11px;line-height:1.8;overflow-wrap:anywhere}.stage.error .stage-line{color:#efb0b7}.stage-bar{height:3px;background:#32303c;margin-top:10px}.stage-bar span{display:block;height:100%;background:#a68bd8}.route-table{table-layout:auto;min-width:0}.route-table th{width:auto}.route-table td{font-size:11px}.route-table th,.route-table td{padding:10px 6px}.history{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}.trace-note{margin-top:14px;line-height:1.9;font-size:11px;overflow-wrap:anywhere}.error-text{color:#efb0b7}.trace-summary{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}.trace-summary h2{font-size:19px;margin:0}.trace-summary .pill{font-size:10px}dialog{border:1px solid #494052;border-radius:10px;background:#16141e;color:var(--text);width:min(440px,90vw);padding:18px;box-shadow:0 30px 100px #0008}dialog::backdrop{background:#0009}dialog button{display:block;width:100%;text-align:left;margin-top:8px;padding:12px}dialog p{font-size:11px}.clear-button{padding:5px 10px}.capture-status{margin-bottom:15px;color:var(--muted);font-size:11px}[hidden]{display:none!important}.trace-form button:disabled{opacity:.6;cursor:wait}@media(max-width:1050px){body{padding-left:165px}.sidebar{width:165px}.trace-grid{grid-template-columns:1fr}.side-brand{font-size:20px}}@media(max-width:760px){body{padding-left:0}.sidebar{position:static;width:auto;flex-direction:row;align-items:center;padding:9px;border-bottom:1px solid var(--line);border-right:0;gap:3px}.side-brand,.side-label,.side-bottom,.sidebar kbd{display:none}.sidebar button{font-size:11px;padding:9px}.sidebar #palette-button{margin-left:auto}header{height:54px;padding:0 14px}.workspace{padding:20px 14px}.trace-form{flex-wrap:wrap}.trace-form input{flex-basis:100%}.trace-card{padding:16px}.inspect{display:block;resize:vertical}.pane:first-child{width:auto;max-width:none;resize:none;min-width:0}.cards{gap:9px}.card{padding:14px}.metric{font-size:19px}.source{max-width:130px}}
+</style>
+</head>
+<body>
+<nav class="sidebar" aria-label="Workspace">
+ <div class="side-brand"><span style="color:#bbabf1">⌁</span> pkt <span class="tiny">0.2</span></div>
+ <div class="side-label">LOCAL WORKSPACE</div>
+ <button data-view="packets" aria-current="page">▤ &nbsp; Packets</button>
+ <button data-view="flows">⇄ &nbsp; Connections</button>
+ <button data-view="traces">⌁ &nbsp; Investigate domain</button>
+ <button id="palette-button">⌘ &nbsp; Commands <kbd>⌘K</kbd></button>
+ <div class="side-bottom">RUST / LINUX NATIVE<br>Local data. Explicit probes.<br>No TLS decryption.</div>
+</nav>
+<header>
+ <div class="logo" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 32 32"><path d="M1 17h7l4-10 6 19 5-9h8" stroke="currentColor" stroke-width="1.8" fill="none"/></svg></div>
+ <div class="brand">pkt</div><div class="divider"></div>
+ <div><div class="eyebrow">PACKET EXPLORER</div><div class="sub hide-small">A closer look at your network.</div></div>
+ <div class="spacer"></div><div class="pill hide-small">NATIVE CAPTURE / RUST</div><div class="pill"><span class="dot" id="status-dot"></span><span id="status">CONNECTING</span></div>
+</header>
+<main class="workspace">
+ <section class="title-row">
+  <div><h1 id="page-title">Packets</h1><p id="page-subtitle">A little context for every connection.</p></div>
+  <div class="spacer"></div>
+  <div class="actions"><button id="export" title="Export displayed packets, including retained bytes">↓ Export JSON</button><button id="pause" class="primary" aria-pressed="false">Ⅱ Pause view</button></div>
+ </section>
+ <div id="notice" class="notice" role="status" aria-live="polite"></div>
+ <section class="cards" aria-label="Capture statistics">
+  <div class="card"><div class="eyebrow">PACKETS CAPTURED</div><div class="metric" id="total">0</div><div class="card-bottom" id="retained">Waiting for capture</div></div>
+  <div class="card"><div class="eyebrow">TRAFFIC VOLUME</div><div class="metric" id="volume">0<small>B</small></div><div class="card-bottom">Wire bytes · since capture started</div></div>
+  <div class="card"><div class="eyebrow">PACKET ACTIVITY</div><div class="activity"><div class="metric" id="rate">0<small>pps</small></div><svg id="spark" viewBox="0 0 240 43" preserveAspectRatio="none" aria-label="Packet activity over the last 60 seconds"><path id="spark-fill" fill="#99efb614"/><path id="spark-line" stroke="#99efb6" stroke-width="1.5" fill="none"/></svg></div><div class="card-bottom" id="rate-note">Last complete second · ingestion rate</div></div>
+  <div class="card"><div class="eyebrow">CAPTURE SOURCE</div><div class="metric source" id="source">—</div><div class="card-bottom"><span id="drops">0</span> kernel drops · non-promiscuous</div></div>
+ </section>
+ <section id="trace-view" hidden>
+  <form class="trace-form" id="trace-form"><input id="domain" aria-label="Public domain to investigate" placeholder="google.com" required maxlength="261" autocomplete="off" spellcheck="false"><button class="primary" id="run-trace">Investigate domain →</button></form>
+  <p class="hint">Active network requests: system DNS, verified HTTPS HEAD /, and IPv4 UDP router-hop probes on Linux. Public domains only. A single request, not a browser page load. Redirects are shown, not followed.</p>
+  <div class="history" id="trace-history" aria-label="Recent investigations"></div>
+  <div id="trace-progress" class="hint" role="status" aria-live="polite"></div>
+  <div id="trace-result" class="trace-report"></div>
+ </section>
+ <section id="flows-view" hidden><div class="view-heading"><h2>Connections</h2><span class="hint">Bidirectional groups · retained window only</span></div><p id="flows-status" class="capture-status">Loading connections…</p><div class="capture flow-scroll"><table class="flow-table" aria-label="Connections"><thead><tr><th>Protocol</th><th>First observed source</th><th>Peer</th><th>Packets</th><th>Bytes</th><th>Span</th><th>Evidence</th></tr></thead><tbody id="flows"></tbody></table></div><p class="hint">Select a connection to filter its retained packets. Flags are observations, not proof of a complete handshake or session. No retransmission inference.</p></section>
+ <div id="packets-view">
+ <button id="clear-connection" class="clear-button" hidden>× Clear connection / domain filter</button>
+ <div class="filter-row"><span class="filter-icon" aria-hidden="true">⌕</span><input id="filter" aria-label="Display filter" placeholder="Filter by protocol, address, port, or info…" spellcheck="false" autocomplete="off"><span class="tiny hide-small">AND TERMS · NOT BPF</span><kbd>/</kbd></div>
+ <div class="chips" id="chips" role="group" aria-label="Filter by protocol"></div>
+ <section class="capture" aria-label="Packet capture">
+  <div class="table-top"><span class="table-title">Packet stream</span><span class="tiny" id="count">0 shown</span><div class="spacer"></div><button id="follow" class="chip" aria-pressed="true">↓ Follow latest</button><span class="tiny" id="stream-state">LIVE</span></div>
+  <div class="scroll" id="scroll"><table aria-label="Captured packets"><thead><tr><th>No.</th><th>Time (local)</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Bytes</th><th>Information</th></tr></thead><tbody id="packets"></tbody></table><div class="empty" id="empty">Waiting for packets on the selected interface…</div></div>
+  <div class="inspect">
+   <div class="pane"><div class="pane-head"><span class="table-title">Decoded layers</span><span class="tiny" id="selected-label">NO PACKET SELECTED</span></div><div class="pane-body" id="layers"><div class="placeholder">Select a packet to inspect its structure.</div></div></div>
+   <div class="pane"><div class="pane-head"><span class="table-title">Packet bytes</span><span class="tiny" id="byte-label">HEX / ASCII</span></div><div class="pane-body"><pre id="hex" aria-label="Packet hex dump"></pre></div></div>
+  </div>
+ </section>
+ </div>
+ <footer><span><span class="dot"></span>LOCAL ONLY · 127.0.0.1</span><span>NO DECRYPTION · BOUNDED MEMORY</span><div class="spacer"></div><span><kbd>Space</kbd> pause view</span><span><kbd>↑</kbd><kbd>↓</kbd> inspect</span><span><kbd>/</kbd> filter</span></footer>
+</main>
+<dialog id="commands" aria-label="Command palette"><strong>Jump to a workspace</strong><p>Local views share the same packet engine.</p><button data-view="packets">Packets</button><button data-view="flows">Connections</button><button data-view="traces">Investigate a public domain</button><button id="close-commands">Close · Esc</button></dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let packets = [], frozen = [], cursor = 0, selected = null, paused = false, following = true;
+let protocol = 'ALL', stats = null, connected = false, skipped = 0, connectionError = '';
+let page='packets', connectionIds=null, domainAddresses=null, traceHistory=[];
+const maxPackets = 2000, number = n => new Intl.NumberFormat().format(n);
+function node(tag, text, className) {
+ const item = document.createElement(tag); if (text !== undefined) item.textContent = text;
+ if (className) item.className = className; return item;
+}
+function setPause() {
+ paused = !paused; if (paused) frozen = packets.slice();
+ $('pause').textContent = paused ? '▶ Resume view' : 'Ⅱ Pause view';
+ $('pause').setAttribute('aria-pressed', String(paused)); render();
+}
+function visible() {
+ const words = $('filter').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+ return (paused ? frozen : packets).filter(p => (!connectionIds || connectionIds.has(p.id)) && (!domainAddresses || domainAddresses.some(ip=>[p.source,p.destination].some(s=>s===ip||s.startsWith(ip+':')||s.startsWith('['+ip+']:')))) && (protocol === 'ALL' || p.protocol === protocol) &&
+  words.every(word => `${p.source} ${p.destination} ${p.protocol} ${p.info}`.toLowerCase().includes(word)));
+}
+function updateInspector(packet) {
+ $('selected-label').textContent = packet ? `#${packet.id}` : 'NO PACKET SELECTED';
+ $('byte-label').textContent = packet ? `${packet.captured} / ${packet.length} BYTES CAPTURED` : 'HEX / ASCII';
+ $('hex').textContent = packet ? packet.hex : '';
+ const layers = $('layers'); layers.replaceChildren();
+ if (!packet) { layers.append(node('div', 'Select a packet to inspect its structure.', 'placeholder')); return; }
+ for (const [name, value] of packet.layers) {
+  const row = node('div', undefined, 'layer'); row.append(node('strong', name), node('span', value)); layers.append(row);
+ }
+ if (packet.info) { const row = node('div', undefined, 'layer'); row.append(node('strong', 'Summary'), node('span', packet.info)); layers.append(row); }
+}
+function render() {
+ const list = visible(), shown = list.slice(-400);
+ if (following && shown.length) selected = shown[shown.length - 1].id;
+ if (!shown.some(p => p.id === selected)) selected = shown.length ? shown[0].id : null;
+ const body = $('packets'), fragment = document.createDocumentFragment();
+ for (const p of shown) {
+  const row = node('tr'); row.setAttribute('aria-selected', String(p.id === selected)); row.tabIndex = 0;
+  const date = new Date(p.timestamp * 1000), time = date.toLocaleTimeString('en-GB', {hour12:false}) + '.' + String(date.getMilliseconds()).padStart(3, '0');
+  for (const value of [p.id, time, p.source, p.destination]) { const cell = node('td', String(value)); cell.title = String(value); row.append(cell); }
+  const proto = node('td'); proto.append(node('span', p.protocol, `proto ${p.protocol}`)); row.append(proto, node('td', p.length));
+  const info = node('td', p.info); info.title = p.info; row.append(info);
+  const select = () => { selected = p.id; following = false; render(); };
+  row.addEventListener('click', select); row.addEventListener('keydown', e => { if (e.key === 'Enter') {e.preventDefault();select();} });
+  fragment.append(row);
+ }
+ body.replaceChildren(fragment);
+ $('count').textContent = `${number(list.length)} matched · ${shown.length} rendered`;
+ $('empty').hidden = shown.length > 0;
+ $('empty').textContent = packets.length ? 'No packets match this display filter.' : stats && stats.status === 'offline' ? 'This capture file contains no packets.' : stats && stats.status === 'diagnostics' ? 'No packet capture is active. Use Investigate domain, or start pkt -i <interface> --web.' : 'Waiting for packets on the selected interface…';
+ $('stream-state').textContent = paused ? 'VIEW PAUSED' : stats && stats.status === 'offline' ? 'OFFLINE FILE' : stats && stats.status === 'diagnostics' ? 'DIAGNOSTICS ONLY' : 'LIVE';
+ $('follow').setAttribute('aria-pressed', String(following));
+ updateInspector(shown.find(p => p.id === selected));
+ if (following && !paused) $('scroll').scrollTop = $('scroll').scrollHeight;
+ renderNotice();
+}
+function renderNotice() {
+ const notes = [];
+ if (connectionError) notes.push(connectionError);
+ if (stats && stats.error) notes.push(stats.error);
+ if (paused) notes.push(stats?.status==='capturing'?'Packet display paused. Live capture continues; resume to see the current retained window.':'Packet display paused. Other workspace views remain available.');
+ if (stats && stats.status === 'offline') notes.push('Offline PCAP file. These are recorded packets, not live traffic. Activity measures file ingestion.');
+ if (stats && stats.status === 'diagnostics') notes.push('Diagnostics-only mode: no packets are being captured. Start pkt -i <interface> --web to correlate investigations with captured traffic.');
+ if (skipped) notes.push(`${number(skipped)} packets fell outside this browser’s polling window. Kernel drops are reported separately.`);
+ $('notice').textContent = notes.join(' ');
+}
+function renderStats() {
+ if (!stats) return;
+ $('total').textContent = number(stats.total);
+ $('retained').textContent = `${number(stats.retained)} / ${number(stats.capacity)} retained in memory`;
+ let volume = stats.bytes, unit = 'B';
+ for (const next of ['KiB','MiB','GiB','TiB']) { if (volume < 1024) break; volume /= 1024; unit = next; }
+ $('volume').replaceChildren(document.createTextNode(volume.toLocaleString(undefined,{maximumFractionDigits:1})), node('small', unit));
+ const now = Math.floor(Date.now()/1000), rate = stats.rates.find(r => r.second === now-1);
+ $('rate').replaceChildren(document.createTextNode(number(rate ? rate.packets : 0)), node('small','pps'));
+ $('source').textContent = stats.source.startsWith('PCAP: ') ? stats.source.slice(6).split('/').pop() : stats.source;
+ $('source').title = stats.source; $('drops').textContent = number(stats.kernel_dropped);
+ $('status').textContent = !connected ? 'DISCONNECTED' : stats.status === 'offline' ? 'OFFLINE FILE' : stats.status.toUpperCase();
+ $('status-dot').classList.toggle('live', connected && stats.status === 'capturing');
+ for (const name of ['ALL','TCP','UDP','DNS','ARP','ICMP','ICMPv6','IPv4','IPv6','OTHER']) {
+  if (!['ALL','TCP','UDP','DNS','ARP','ICMP'].includes(name) && !stats.protocols[name]) continue;
+  let chip = Array.from($('chips').children).find(item => item.dataset.protocol === name);
+  if (!chip) {
+   chip = node('button', name, 'chip'); chip.dataset.protocol = name; chip.append(node('span', '0'));
+   chip.onclick = () => { protocol = name; renderStats(); render(); }; $('chips').append(chip);
+  }
+  chip.classList.toggle('active', protocol === name);
+  chip.setAttribute('aria-pressed', String(protocol === name));
+  chip.querySelector('span').textContent = number(name === 'ALL' ? stats.total : stats.protocols[name] || 0);
+ }
+ const bins = Array.from({length:60}, (_,i) => { const r = stats.rates.find(r => r.second === now - 59 + i); return r ? r.packets : 0; });
+ const peak = Math.max(1,...bins), points = bins.map((n,i) => `${i*240/59},${40-n/peak*36}`);
+ $('spark-line').setAttribute('d', 'M'+points.join(' L'));
+ $('spark-fill').setAttribute('d', 'M0,43 L'+points.join(' L')+' L240,43 Z');
+}
+async function poll() {
+ let delay = 800;
+ try {
+  const response = await fetch(`api/snapshot?after=${cursor}`, {cache:'no-store', signal:AbortSignal.timeout(6000)});
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json(), wasConnected = connected, previousStatus = stats?.status;
+  connected = true; connectionError = '';
+  if (data.packets.length) {
+   const first = data.packets[0].id; if (first > cursor+1) skipped += first-cursor-1;
+   packets.push(...data.packets); if (packets.length > maxPackets) packets.splice(0, packets.length-maxPackets);
+  }
+  cursor = data.cursor; stats = data; if (data.has_more) delay = 20;
+  renderStats();
+  if(page==='flows') await loadFlows();
+  if ((!paused && data.packets.length) || !wasConnected || previousStatus !== stats.status) render();
+  else renderNotice();
+ } catch (error) {
+  connected = false; connectionError = `Connection lost (${error.message}). Retrying…`;
+  $('status').textContent = 'DISCONNECTED'; $('status-dot').classList.remove('live'); renderNotice();
+ }
+ setTimeout(poll, delay);
+}
+$('pause').onclick = setPause;
+$('filter').oninput = render;
+$('follow').onclick = () => { following = !following; render(); };
+$('export').onclick = () => {
+ const file = new Blob([JSON.stringify({source:stats ? stats.source : null, exported_at:new Date().toISOString(), packets:visible()},null,2)], {type:'application/json'});
+ const url = URL.createObjectURL(file), a = node('a'); a.href = url; a.download = 'pkt-packets.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+document.addEventListener('keydown', e => {
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('commands').showModal();return;}
+ if(page!=='packets'||$('commands').open)return;
+ if (e.target.closest('input,textarea,button')) {
+  if (e.key === 'Escape' && e.target === $('filter')) { $('filter').value=''; $('filter').blur(); render(); } return;
+ }
+ if (e.key === '/') { e.preventDefault(); $('filter').focus(); }
+ if (e.code === 'Space') { e.preventDefault(); setPause(); }
+ if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+  e.preventDefault(); const list = visible().slice(-400);
+  const i = list.findIndex(p => p.id === selected), next = Math.max(0,Math.min(list.length-1,i+(e.key === 'ArrowUp' ? -1 : 1)));
+  following=false; selected=list[next] ? list[next].id : null; render();
+  $('packets').querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});
+ }
+});
+async function init() {
+ try { const r=await fetch('api/config',{cache:'no-store',signal:AbortSignal.timeout(6000)}); if (!r.ok) throw new Error(`HTTP ${r.status}`); const config=await r.json(); $('filter').value=config.filter; if(config.domain)$('domain').value=config.domain;if(config.domain||config.diagnostics)showView('traces'); }
+ catch (error) { connectionError=`Cannot load initial filter: ${error.message}`; renderNotice(); return; }
+ poll();
+}
+function showView(view){
+ page=view;
+ $('packets-view').hidden=view!=='packets';$('flows-view').hidden=view!=='flows';$('trace-view').hidden=view!=='traces';
+ $('page-title').textContent={packets:'Packets',flows:'Connections',traces:'Investigate a domain'}[view];
+ $('page-subtitle').textContent=view==='traces'?'From name resolution to the response. One step at a time.':'A little context for every connection.';
+ for(const button of document.querySelectorAll('.sidebar [data-view]')){if(button.dataset.view===view)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
+ $('export').hidden=view!=='packets';$('pause').hidden=view!=='packets';
+ if(view==='flows')loadFlows();
+ if($('commands').open)$('commands').close();
+}
+for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>showView(button.dataset.view);
+$('palette-button').onclick=()=>$('commands').showModal();$('close-commands').onclick=()=>$('commands').close();
+$('clear-connection').onclick=()=>{connectionIds=null;domainAddresses=null;$('clear-connection').hidden=true;render();};
+async function loadFlows(){
+ try{
+  const response=await fetch('api/flows',{cache:'no-store',signal:AbortSignal.timeout(6000)});if(!response.ok)throw Error(`HTTP ${response.status}`);
+  const result=await response.json();$('flows-status').textContent=`${result.flows.length} connections in the engine's retained packet window. Counters are not lifetime session totals.`;
+  const fragment=document.createDocumentFragment();
+  for(const flow of result.flows){
+   const row=node('tr');row.tabIndex=0;
+   for(const value of [flow.protocol,flow.source,flow.destination,flow.packets,number(flow.bytes),((flow.last-flow.first)*1000).toFixed(1)+' ms',flow.state]){const cell=node('td',String(value));cell.title=String(value);row.append(cell);}
+   const select=()=>{connectionIds=new Set(flow.packet_ids);domainAddresses=null;protocol='ALL';$('filter').value='';paused=false;$('pause').textContent='Ⅱ Pause view';$('pause').setAttribute('aria-pressed','false');$('clear-connection').hidden=false;showView('packets');renderStats();render();};
+   row.onclick=select;row.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();select();}};fragment.append(row);
+  }
+  $('flows').replaceChildren(fragment);
+ }catch(error){$('flows-status').textContent=`Cannot load connections: ${error.message}`;}
+}
+function renderTrace(report){
+ const result=$('trace-result');result.replaceChildren();
+ const summary=node('div',undefined,'trace-summary');summary.append(node('h2',report.domain),node('span',`${report.elapsed_ms.toFixed(0)} ms wall time`,'pill'));
+ const exportButton=node('button','Export trace JSON');exportButton.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='pkt-investigation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};summary.append(exportButton);
+ const correlate=node('button','View captured traffic');correlate.onclick=()=>{domainAddresses=report.addresses;connectionIds=null;protocol='ALL';$('filter').value='';paused=false;$('pause').textContent='Ⅱ Pause view';$('pause').setAttribute('aria-pressed','false');$('clear-connection').hidden=false;showView('packets');renderStats();render();};summary.append(correlate);result.append(summary);
+ const grid=node('div',undefined,'trace-grid'),timeline=node('section',undefined,'trace-card'),route=node('section',undefined,'trace-card');
+ timeline.append(node('h3','Request timeline'),node('p',`Selected IP: ${report.target||'none'} · Addresses: ${report.addresses.join(', ')}`,'hint'));
+ const maximum=Math.max(1,...report.stages.map(s=>s.ms));
+ for(const stage of report.stages){const item=node('div',undefined,`stage ${stage.ok?'':'error'}`),line=node('div',undefined,'stage-line');line.append(node('span',`${stage.ok?'✓':'×'} ${stage.name}`),node('span',`${stage.ms.toFixed(1)} ms`));const bar=node('div',undefined,'stage-bar'),fill=node('span');fill.style.width=`${Math.max(1,stage.ms/maximum*100)}%`;bar.append(fill);item.append(line,node('p',stage.detail),bar);timeline.append(item);}
+ timeline.append(node('p','Independent step timings. HTTP includes first-byte time. This verifies a normal TLS connection; captured encrypted payloads are not decrypted.','hint trace-note'));
+ if(report.request_error)timeline.append(node('p',report.request_error,'error-text trace-note'));
+ route.append(node('h3','Network route'),node('p',report.route_note,'hint'));
+ if(report.route_error)route.append(node('p',report.route_error,'error-text trace-note'));
+ if(report.hops.length){const table=node('table',undefined,'route-table'),head=node('thead'),titles=node('tr');for(const text of ['Hop','Router','RTT','Result'])titles.append(node('th',text));head.append(titles);const body=node('tbody');for(const hop of report.hops){const row=node('tr');for(const text of [hop.ttl,hop.address||'*',hop.ms===null?'—':hop.ms.toFixed(1)+' ms',hop.status]){const cell=node('td',String(text));cell.title=String(text);row.append(cell);}body.append(row);}table.append(head,body);route.append(table);const reached=report.hops.some(h=>h.status==='destination reached');route.append(node('p',reached?'Destination answered the UDP probe.':'Destination not confirmed. Timeouts or filtered ICMP replies do not prove a broken route.','hint trace-note'));}
+ grid.append(timeline,route);result.append(grid);
+}
+$('trace-form').onsubmit=async event=>{
+ event.preventDefault();$('run-trace').disabled=true;$('trace-progress').textContent='Investigating: DNS, verified HTTPS and router probes. This can take around 30 seconds…';$('trace-result').replaceChildren();
+ try{const response=await fetch('api/trace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domain:$('domain').value}),signal:AbortSignal.timeout(45000)});const report=await response.json();if(!response.ok)throw Error(report.error||`HTTP ${response.status}`);traceHistory.unshift(report);traceHistory=traceHistory.slice(0,8);$('trace-history').replaceChildren();for(const previous of traceHistory){const button=node('button',previous.domain);button.onclick=()=>renderTrace(previous);$('trace-history').append(button);}renderTrace(report);$('trace-progress').textContent=report.request_error?'Finished with an HTTPS error; see evidence below.':'Investigation complete. Route limitations, if any, are shown separately.';}
+ catch(error){$('trace-progress').textContent=`Investigation failed: ${error.message}`;}
+ finally{$('run-trace').disabled=false;}
+};
+init();
+</script>
+</body>
+</html>

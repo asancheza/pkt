@@ -47,6 +47,8 @@
 }
 
 * { box-sizing: border-box; }
+.real-panel { background: #0b0b0e; }
+.real-preview { width: 100%; height: auto; }
 html { scroll-behavior: smooth; scroll-padding-top: 94px; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; }

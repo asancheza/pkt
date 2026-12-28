@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="pkt is a native Rust packet explorer for Linux. Capture real traffic with AF_PACKET and inspect it in a keyboard-first terminal or a private, local web interface.">
+  <meta name="description" content="pkt: native Rust packet capture for Linux, bidirectional connections, and DNS, TCP, TLS, HTTP and router-hop diagnostics in a local workspace.">
   <meta name="color-scheme" content="dark light">
   <meta property="og:type" content="website">
   <meta property="og:title" content="pkt — Every packet. A clearer picture.">
-  <meta property="og:description" content="Native Linux packet capture. A terminal and a local web interface. No tcpdump. No libpcap.">
+  <meta property="og:description" content="Native Linux capture. Understand connections. Investigate domains. No tcpdump or libpcap.">
   <title>pkt — Every packet. A clearer picture.</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="site.css">
@@ -28,157 +28,71 @@
       </div>
     </nav>
   </header>
-
   <main id="main">
     <section class="hero container" aria-labelledby="hero-title">
-      <a class="release-pill" href="guide.html#overview"><span class="release-tag">v0.1.0</span> Linux-native. Rust-built. <span aria-hidden="true">→</span></a>
+      <a class="release-pill" href="https://github.com/asancheza/pkt/releases/tag/v0.2.0"><span class="release-tag">v0.2.0</span> Connect the dots. <span aria-hidden="true">→</span></a>
       <h1 id="hero-title">Every packet.<br><span>A clearer picture.</span></h1>
-      <p class="hero-copy">Meet your network at the packet level.<br class="desktop-break"> A focused terminal and local web explorer, built from the socket up.</p>
-      <div class="hero-actions"><a class="button button-primary" href="#quickstart">Start capturing <span aria-hidden="true">→</span></a><a class="text-link" href="guide.html">Read the documentation <span aria-hidden="true">↗</span></a></div>
+      <p class="hero-copy">From the socket to the response.<br class="desktop-break"> Capture traffic, connect the evidence, and investigate a domain.</p>
+      <div class="hero-actions"><a class="button button-primary" href="#quickstart">Get pkt for Linux <span aria-hidden="true">→</span></a><a class="text-link" href="https://github.com/asancheza/pkt">Explore the source <span aria-hidden="true">↗</span></a></div>
       <p class="hero-note"><span class="status-dot"></span> Native AF_PACKET <span class="note-divider">/</span> No tcpdump <span class="note-divider">/</span> No libpcap</p>
-
       <figure class="product-preview" aria-labelledby="preview-caption">
         <div class="preview-toolbar">
           <div class="window-controls" aria-hidden="true"><i></i><i></i><i></i></div>
-          <span class="preview-title">pkt <span class="slash">/</span> packet explorer</span>
-          <div class="preview-tabs" role="tablist" aria-label="Illustrative interface previews">
-            <button type="button" id="web-tab" role="tab" aria-selected="true" aria-controls="web-preview">Web</button>
-            <button type="button" id="terminal-tab" role="tab" aria-selected="false" aria-controls="terminal-preview" tabindex="-1">Terminal</button>
+          <span class="preview-title">pkt <span class="slash">/</span> local workspace</span>
+          <div class="preview-tabs" role="tablist" aria-label="Actual application screenshots">
+            <button type="button" id="packets-tab" role="tab" aria-selected="true" aria-controls="packets-preview">Packets</button>
+            <button type="button" id="connections-tab" role="tab" aria-selected="false" aria-controls="connections-preview" tabindex="-1">Connections</button>
+            <button type="button" id="trace-tab" role="tab" aria-selected="false" aria-controls="trace-preview" tabindex="-1">Investigate</button>
           </div>
         </div>
-        <div id="web-preview" class="preview-panel" role="tabpanel" aria-labelledby="web-tab">
-          <aside class="preview-sidebar" aria-label="Illustration sidebar">
-            <div class="preview-workspace"><img src="favicon.svg" alt="" width="24" height="24"><span>Local workspace<small>Packet explorer</small></span><span class="subtle">⌄</span></div>
-            <div class="sidebar-section">WORKSPACE</div>
-            <div class="sidebar-item current"><span aria-hidden="true">▤</span> Packet stream <span class="sidebar-count">8</span></div>
-            <div class="sidebar-item"><span aria-hidden="true">⌘</span> Keyboard-first</div>
-            <div class="sidebar-section source-heading">CAPTURE SOURCE</div>
-            <div class="sidebar-source"><span class="status-dot"></span> sample.pcap</div>
-            <div class="sidebar-foot"><span class="offline-dot"></span> Synthetic preview<br><span>No network access</span></div>
-          </aside>
-          <div class="preview-content">
-            <div class="preview-breadcrumb">Workspace <span>/</span> <strong>Packet stream</strong><span class="sample-badge">SAMPLE</span></div>
-            <div class="preview-heading"><div><h2>Packet stream</h2><p>A little context for every connection.</p></div><span class="retained-label">8 packets retained</span></div>
-            <div class="preview-filter"><span aria-hidden="true">⌕</span><span>Protocol, address, port, or information</span><kbd>/</kbd></div>
-            <div class="sample-filters"><span class="selected">All packets <b>8</b></span><span>TCP <b>3</b></span><span>DNS <b>2</b></span><span>UDP <b>1</b></span></div>
-            <div class="sample-table-wrap">
-              <table class="sample-table" aria-label="Illustrative packet data, not a live capture">
-                <thead><tr><th>No.</th><th>Source</th><th>Destination</th><th>Protocol</th><th>Information</th></tr></thead>
-                <tbody>
-                  <tr><td>1</td><td>192.0.2.10</td><td>192.0.2.1</td><td><span class="protocol arp">ARP</span></td><td>Who has 192.0.2.1?</td></tr>
-                  <tr><td>2</td><td>192.0.2.10:53312</td><td>192.0.2.53:53</td><td><span class="protocol dns">DNS</span></td><td>Query 0x72a1 · 1 question</td></tr>
-                  <tr class="sample-selected"><td>3</td><td>192.0.2.10:53320</td><td>198.51.100.24:443</td><td><span class="protocol tcp">TCP</span></td><td>[SYN] Seq=1 Win=64240</td></tr>
-                  <tr><td>4</td><td>198.51.100.24:443</td><td>192.0.2.10:53320</td><td><span class="protocol tcp">TCP</span></td><td>[SYN, ACK] Seq=1 Ack=2</td></tr>
-                  <tr><td>5</td><td>192.0.2.10:53320</td><td>198.51.100.24:443</td><td><span class="protocol tcp">TCP</span></td><td>[ACK] Seq=2 Ack=2</td></tr>
-                  <tr><td>6</td><td>192.0.2.10:54520</td><td>203.0.113.8:443</td><td><span class="protocol udp">UDP</span></td><td>UDP length 62</td></tr>
-                  <tr><td>7</td><td>192.0.2.10</td><td>192.0.2.1</td><td><span class="protocol icmp">ICMP</span></td><td>Type 8 · Code 0</td></tr>
-                  <tr><td>8</td><td>192.0.2.53:53</td><td>192.0.2.10:53312</td><td><span class="protocol dns">DNS</span></td><td>Response 0x72a1</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="sample-inspector">
-              <div><div class="inspector-label">DECODED LAYERS <span>#3</span></div><div class="sample-layer"><span class="layer-icon">↳</span> Ethernet <small>14 bytes</small></div><div class="sample-layer"><span class="layer-icon">↳</span> Internet Protocol v4 <small>TTL 64</small></div><div class="sample-layer"><span class="layer-icon">↳</span> Transmission Control Protocol <small>SYN</small></div></div>
-              <div class="sample-hex"><div class="inspector-label">PACKET BYTES <span>HEX / ASCII</span></div><pre><span>0000</span>  02 00 00 00 00 02 02 00  ........
-<span>0008</span>  00 00 00 01 08 00 45 00  ......E.
-<span>0010</span>  00 28 00 2a 40 00 40 06  .(.*@.@.</pre></div>
-            </div>
-            <div class="preview-status"><span><span class="offline-dot"></span> Offline illustration</span><span>Local-first. No telemetry.</span></div>
-          </div>
-        </div>
-        <div id="terminal-preview" class="terminal-preview" role="tabpanel" aria-labelledby="terminal-tab" hidden>
-          <div class="terminal-command"><span>$</span> pkt --read sample.pcap --tui</div>
-          <pre aria-label="Illustrative terminal layout"><span class="terminal-accent"> pkt</span>  / PACKET EXPLORER                        PCAP: sample.pcap  OFFLINE
- ───────────────────────────────────────────────────────────────────────────
- 8 packets    0 kernel drops    DISPLAY WINDOW: 2000 PACKETS
-
- ┌─ Display filter · all terms must match ──────────────────────────────────┐
- │ / tcp                                                                  │
- └────────────────────────────────────────────────────────────────────────┘
- ┌─ Packets · 3 shown ──────────────────────────────────────────────────────┐
- │ NO.  SOURCE                DESTINATION            PROTO  INFORMATION    │
- │ <span class="terminal-accent">3    192.0.2.10:53320      198.51.100.24:443      TCP    [SYN] Seq=1</span>    │
- │ 4    198.51.100.24:443     192.0.2.10:53320       TCP    [SYN, ACK]      │
- │ 5    192.0.2.10:53320      198.51.100.24:443      TCP    [ACK]           │
- └────────────────────────────────────────────────────────────────────────┘
- ┌─ Decoded layers ───────────────────┐ ┌─ Hex · first rows ────────────────┐
- │ Ethernet: 02:00:00:00:00:01        │ │ 0000  02 00 00 00 00 02 02 00   │
- │ IPv4: TTL 64                      │ │ 0008  00 00 00 01 08 00 45 00   │
- │ TCP: [SYN] Seq=1 Win=64240         │ │ 0010  00 28 00 2a 40 00 40 06   │
- └───────────────────────────────────┘ └───────────────────────────────────┘
-
- <span class="terminal-accent">q</span> quit   <span class="terminal-accent">Space</span> pause view   <span class="terminal-accent">/</span> filter   <span class="terminal-accent">↑↓</span> select   <span class="terminal-accent">G</span> follow</pre>
-        </div>
-        <figcaption id="preview-caption">Illustrative layouts with synthetic addresses. Not a recording or a live capture. Website styling is separate from the installed app.</figcaption>
+        <div id="packets-preview" class="real-panel" role="tabpanel" aria-labelledby="packets-tab"><img class="real-preview" src="images/packets.png" width="1440" height="1060" alt="The actual pkt packet explorer showing ten generated offline packets, decoded layers and hex bytes."></div>
+        <div id="connections-preview" class="real-panel" role="tabpanel" aria-labelledby="connections-tab" hidden><img class="real-preview" src="images/connections.png" width="1440" height="1060" alt="The actual pkt Connections view grouping generated TCP and UDP traffic into three bidirectional connections." loading="lazy"></div>
+        <div id="trace-preview" class="real-panel" role="tabpanel" aria-labelledby="trace-tab" hidden><img class="real-preview" src="images/investigation.png" width="1440" height="1340" alt="A real google.com investigation with DNS, TCP, verified TLS, first-byte timing and a redirect that is not followed; the macOS route limitation is explicit." loading="lazy"></div>
+        <figcaption id="preview-caption">Real application screenshots, not mockups. Packets and connections use a generated offline PCAP with documentation addresses. Investigation is a real HTTPS request on macOS; router-hop probes require Linux. Timings are illustrative observations, not benchmarks.</figcaption>
       </figure>
     </section>
-
     <section class="principles container" aria-label="Design principles"><span>Built for a closer look.</span><div><span><i aria-hidden="true">⌘</i> Keyboard-first</span><span><i aria-hidden="true">◇</i> Local by design</span><span><i aria-hidden="true">⎇</i> One Rust binary</span><span><i aria-hidden="true">⊞</i> Linux-native</span></div></section>
-
     <section id="product" class="section container" aria-labelledby="product-title">
-      <div class="section-heading"><div><p class="eyebrow"><span></span> LESS NOISE. MORE CONTEXT.</p><h2 id="product-title">From the wire.<br>To something you can read.</h2></div><p>You shouldn't need a chain of tools to see what's on your network. Capture, filter, and inspect in one focused workspace.</p></div>
+      <div class="section-heading"><div><p class="eyebrow"><span></span> LESS NOISE. MORE CONTEXT.</p><h2 id="product-title">Follow the evidence.<br>Not a wall of packets.</h2></div><p>Three views. One local workspace. Native capture and explicit diagnostics, with their boundaries always visible.</p></div>
       <div class="feature-grid">
-        <article class="feature-card">
-          <div class="feature-visual socket-visual" aria-hidden="true"><span class="visual-node">eth0</span><span class="connector"></span><span class="socket-node">AF_PACKET</span><span class="connector"></span><img src="favicon.svg" width="38" height="38" alt=""></div>
-          <span class="feature-number">01 / CAPTURE</span><h3>Close to the kernel.<br>Far from the wrappers.</h3><p>Real Linux traffic through native AF_PACKET sockets. An original capture engine and packet decoder, without calling tcpdump or linking libpcap.</p>
-        </article>
-        <article class="feature-card">
-          <div class="feature-visual layer-visual" aria-hidden="true"><span><i class="protocol-dot"></i> Ethernet <b>Link</b></span><span><i class="protocol-dot blue"></i> IPv4 / IPv6 <b>Network</b></span><span><i class="protocol-dot green"></i> TCP / UDP <b>Transport</b></span></div>
-          <span class="feature-number">02 / UNDERSTAND</span><h3>The packet.<br>Not just the headline.</h3><p>Inspect decoded layers alongside retained hex and ASCII bytes. Ethernet, VLAN, ARP, IP, TCP, UDP, DNS headers, and ICMP, with truncation made visible.</p>
-        </article>
-        <article class="feature-card">
-          <div class="feature-visual keys-visual" aria-hidden="true"><kbd>/</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd class="wide-key">space</kbd><span>Find. Inspect. Keep your flow.</span></div>
-          <span class="feature-number">03 / STAY IN FLOW</span><h3>Your terminal.<br>Your browser. Your choice.</h3><p>A keyboard-first TUI and a loopback-only web interface share the same capture. Run either, or keep both open. No account or hosted service required.</p>
-        </article>
+        <article class="feature-card"><div class="feature-visual socket-visual" aria-hidden="true"><span class="visual-node">eth0</span><span class="connector"></span><span class="socket-node">AF_PACKET</span><span class="connector"></span><img src="favicon.svg" width="38" height="38" alt=""></div><span class="feature-number">01 / CAPTURE</span><h3>From the wire.<br>Built from the socket up.</h3><p>Original Linux AF_PACKET capture and decoding. Inspect layers, hex and ASCII in your terminal or browser. No tcpdump process, no libpcap dependency.</p></article>
+        <article class="feature-card"><div class="feature-visual layer-visual" aria-hidden="true"><span>192.0.2.10 <b>⇄</b></span><span>198.51.100.24:443 <b>TCP</b></span><span>Packets · bytes · span <b>WINDOW</b></span></div><span class="feature-number">02 / CONNECT</span><h3>The conversation.<br>Not just one side.</h3><p>Group both directions of TCP and UDP. See retained packets, bytes, timespan and observed flags. Select a connection to inspect its evidence.</p></article>
+        <article class="feature-card"><div class="feature-visual keys-visual" aria-hidden="true"><kbd>DNS</kbd><kbd>TCP</kbd><kbd>TLS</kbd><kbd class="wide-key">HTTP</kbd><span>Separate request timing from network hops.</span></div><span class="feature-number">03 / INVESTIGATE</span><h3>A domain.<br>A measurable journey.</h3><p>Enter google.com for DNS, TCP, verified TLS, first byte and HTTP status. Linux UDP probes show responding routers separately. No fake hops or decrypted capture claims.</p></article>
       </div>
       <div class="detail-grid">
-        <article><span class="detail-icon" aria-hidden="true">⌕</span><h3>Find the relevant packets.</h3><p>Filter by protocol, address, port, or information. Space-separated search terms narrow the display together.</p></article>
-        <article><span class="detail-icon" aria-hidden="true">↺</span><h3>Revisit an offline capture.</h3><p>Open classic PCAP files with the built-in reader. Offline inspection works on macOS, too.</p></article>
-        <article><span class="detail-icon" aria-hidden="true">↗</span><h3>Take the context with you.</h3><p>Export matching packets as JSON from the local web app, including their retained bytes.</p></article>
+        <article><span class="detail-icon" aria-hidden="true">⌕</span><h3>A workspace that stays focused.</h3><p>Sidebar navigation, command palette, resizable inspectors and local display filters. Ctrl-K or Cmd-K to jump between views.</p></article>
+        <article><span class="detail-icon" aria-hidden="true">↺</span><h3>Revisit an offline capture.</h3><p>Classic PCAP support without capture permissions. Generate the same demonstration file with the included Python example.</p></article>
+        <article><span class="detail-icon" aria-hidden="true">↗</span><h3>Take the context with you.</h3><p>Export retained matching packets or a complete investigation report as JSON. Recent investigations stay in browser memory only.</p></article>
       </div>
     </section>
-
-    <section id="workflow" class="section workflow-section">
-      <div class="container">
-        <div class="section-heading"><div><p class="eyebrow"><span></span> A SMALLER TOOLCHAIN</p><h2>Choose an interface.<br>Follow the packets.</h2></div><p>No capture daemon to configure. No network service to deploy. Just a Linux interface and permission to observe it.</p></div>
-        <div class="workflow-grid">
-          <ol class="workflow-steps">
-            <li><span class="step-index">01</span><div><h3>Choose where to listen.</h3><p>List your interfaces and pick one: Ethernet, Wi-Fi, or loopback. Capture only traffic you're authorized to inspect.</p><code>pkt --interfaces</code></div></li>
-            <li><span class="step-index">02</span><div><h3>Open your workspace.</h3><p>Start the TUI and web view together. The local URL is printed at launch; the two views share the same engine.</p><code>pkt -i eth0 --tui --web</code></div></li>
-            <li><span class="step-index">03</span><div><h3>Make the details visible.</h3><p>Filter the stream, select a packet, and inspect its layers and bytes. Pause the display without stopping capture.</p><code>pkt -i eth0 --filter "tcp 443"</code></div></li>
-          </ol>
-          <aside class="privacy-card">
-            <div class="privacy-symbol" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 5 8 12v12c0 10 16 19 16 19s16-9 16-19V12Z"/><path d="m17 24 5 5 10-11"/></svg></div>
-            <span class="eyebrow">YOUR MACHINE. YOUR TRAFFIC.</span><h3>A local tool.<br>Not another data destination.</h3>
-            <ul><li>Web server bound to 127.0.0.1</li><li>Random URL token for each session</li><li>No promiscuous mode or packet injection</li><li>Root and capabilities dropped after opening the socket</li><li>Up to 2,000 packets retained in memory</li></ul>
-            <a class="text-link" href="guide.html#privacy">Understand the boundaries <span aria-hidden="true">→</span></a>
-          </aside>
-        </div>
+    <section id="workflow" class="section workflow-section"><div class="container">
+      <div class="section-heading"><div><p class="eyebrow"><span></span> START WITH A QUESTION</p><h2>Why is this<br>request slow?</h2></div><p>Start without capture privileges. Add packet evidence when you need it. Never confuse a silent router with a broken request.</p></div>
+      <div class="workflow-grid">
+        <ol class="workflow-steps">
+          <li><span class="step-index">01</span><div><h3>Open an investigation.</h3><p>No CAP_NET_RAW required. Open the printed local URL and click Investigate domain to send explicit probes.</p><code>pkt --trace google.com --web</code></div></li>
+          <li><span class="step-index">02</span><div><h3>Separate the layers.</h3><p>Slow DNS? A TLS error? An HTTP redirect? Inspect individual timings and router responses rather than guessing from a port number.</p><code>pkt --trace google.com</code></div></li>
+          <li><span class="step-index">03</span><div><h3>Add the packet evidence.</h3><p>Start Linux capture with permission, run an investigation in the panel, then filter captured traffic by resolved address. Shared IPs are not exact request attribution.</p><code>pkt -i eth0 --tui --web</code></div></li>
+        </ol>
+        <aside class="privacy-card"><div class="privacy-symbol" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 5 8 12v12c0 10 16 19 16 19s16-9 16-19V12Z"/><path d="m17 24 5 5 10-11"/></svg></div><span class="eyebrow">YOUR MACHINE. YOUR EVIDENCE.</span><h3>Local data.<br>Explicit network requests.</h3><ul><li>Web server bound to 127.0.0.1</li><li>Random session URL, no cloud collector</li><li>Passive capture does not inject packets</li><li>Active diagnostics clearly request DNS, HTTPS and UDP probes</li><li>Capture privileges dropped before parsing or serving</li><li>2,000-packet retained window, no hidden archive</li></ul><a class="text-link" href="guide.html#privacy">Understand the boundaries →</a></aside>
       </div>
-    </section>
-
+    </div></section>
     <section id="quickstart" class="section container quickstart-section" aria-labelledby="quickstart-title">
-      <div class="quickstart-copy"><p class="eyebrow"><span></span> START SMALL. LOOK CLOSER.</p><h2 id="quickstart-title">Your next capture<br>starts here.</h2><p>Build from a checkout of the project on Linux with a current stable Rust toolchain.</p><p class="fine-print">No release installer is provided yet. This is a source-build workflow, not a download link.</p><a class="text-link" href="guide.html#installation">Installation &amp; permissions <span aria-hidden="true">↗</span></a></div>
-      <div>
-        <div class="code-window"><div class="code-title"><span><span class="status-dot"></span> Linux / from the project directory</span><button type="button" class="copy-button" data-copy="quickstart-code" hidden>Copy</button></div><pre><code id="quickstart-code">cargo build --release
-./target/release/pkt --interfaces
-sudo setcap cap_net_raw=ep ./target/release/pkt
-./target/release/pkt -i eth0 --tui --web</code></pre></div>
-        <p class="code-footnote">Replace <code>eth0</code> with your interface. Grant capture capability only to a trusted binary. <a href="guide.html#permissions">Read the permission model →</a></p>
-      </div>
+      <div class="quickstart-copy"><p class="eyebrow"><span></span> LINUX AMD64 + ARM64</p><h2 id="quickstart-title">One binary.<br>A clearer first step.</h2><p>Static Linux releases, checksums and a small installer. No sudo, account or capture permission needed for a domain investigation.</p><p class="fine-print">Review the script before running it. SHA256SUMS detects corruption, not an independent publisher signature.</p><a class="text-link" href="https://github.com/asancheza/pkt/releases/tag/v0.2.0">Download binaries &amp; checksums ↗</a></div>
+      <div><div class="code-window"><div class="code-title"><span>Linux / installs to ~/.local/bin</span><button type="button" class="copy-button" data-copy="quickstart-code" hidden>Copy</button></div><pre><code id="quickstart-code">curl -fL --proto '=https' --proto-redir '=https' \
+  https://raw.githubusercontent.com/asancheza/pkt/v0.2.0/install.sh \
+  -o install-pkt.sh
+# Review install-pkt.sh first.
+sh install-pkt.sh
+~/.local/bin/pkt --trace google.com --web</code></pre></div><p class="code-footnote">For live capture, choose an interface and grant CAP_NET_RAW explicitly. <a href="guide.html#permissions">Read the permission model →</a></p></div>
     </section>
-
-    <section class="section container resources-section" aria-labelledby="resources-title">
-      <div class="section-heading"><div><p class="eyebrow"><span></span> THE FIELD GUIDE</p><h2 id="resources-title">A little less guessing.</h2></div><p>From the first packet to the edge cases. Keep the how, the why, and the limitations close at hand.</p></div>
-      <div class="resource-grid">
-        <a href="guide.html#installation" class="resource-card"><span class="resource-icon" aria-hidden="true">⌁</span><h3>Your first capture <span>↗</span></h3><p>Build, select an interface, and configure Linux capture permissions.</p><span class="resource-label">GETTING STARTED</span></a>
-        <a href="guide.html#interfaces" class="resource-card"><span class="resource-icon" aria-hidden="true">⌘</span><h3>Two ways to explore <span>↗</span></h3><p>TUI shortcuts, web inspection, display filters, and JSON exports.</p><span class="resource-label">WORKSPACE GUIDE</span></a>
-        <a href="guide.html#limitations" class="resource-card"><span class="resource-icon" aria-hidden="true">◇</span><h3>Know the boundaries <span>↗</span></h3><p>Supported formats, retained bytes, encryption, and capture visibility.</p><span class="resource-label">CAPABILITIES &amp; LIMITS</span></a>
-      </div>
-    </section>
-
-    <section class="closing container"><img src="favicon.svg" alt="" width="42" height="42"><h2>Less mystery.<br>More signal.</h2><p>Your network has a story. Start at the packet.</p><a class="button button-primary" href="#quickstart">Get started with pkt <span aria-hidden="true">→</span></a></section>
+    <section class="section container resources-section" aria-labelledby="resources-title"><div class="section-heading"><div><p class="eyebrow"><span></span> THE FIELD GUIDE</p><h2 id="resources-title">A little less guessing.</h2></div><p>The how, the why, and the limitations. Close to the evidence.</p></div><div class="resource-grid">
+      <a href="guide.html#installation" class="resource-card"><span class="resource-icon" aria-hidden="true">⌁</span><h3>Your first capture ↗</h3><p>Install a binary or build from source. Configure only the permissions you need.</p><span class="resource-label">GETTING STARTED</span></a>
+      <a href="guide.html#investigation" class="resource-card"><span class="resource-icon" aria-hidden="true">⌘</span><h3>Investigate a domain ↗</h3><p>DNS, TCP, TLS, first byte, HTTP and router-hop evidence.</p><span class="resource-label">DIAGNOSTICS GUIDE</span></a>
+      <a href="guide.html#limitations" class="resource-card"><span class="resource-icon" aria-hidden="true">◇</span><h3>Know the boundaries ↗</h3><p>Encryption, redirects, retained windows and unresponsive routers.</p><span class="resource-label">CAPABILITIES &amp; LIMITS</span></a>
+    </div></section>
+    <section class="closing container"><img src="favicon.svg" alt="" width="42" height="42"><h2>Less mystery.<br>More signal.</h2><p>Your network has a story. Follow the evidence.</p><a class="button button-primary" href="#quickstart">Get started with pkt →</a></section>
   </main>
-  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="#product">Product</a><a href="guide.html">Documentation</a><a href="guide.html#privacy">Privacy</a></div><span class="footer-meta">v0.1.0 <span>·</span> Project website, not a capture service.</span></footer>
+  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="https://github.com/asancheza/pkt">Source</a><a href="guide.html">Documentation</a><a href="guide.html#privacy">Privacy</a></div><span class="footer-meta">v0.2.0 <span>·</span> Project website, not a capture service.</span></footer>
   <div id="site-status" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

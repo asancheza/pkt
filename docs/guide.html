@@ -33,6 +33,8 @@
       <a href="#installation">Build &amp; first run</a>
       <a href="#permissions">Capture permissions</a>
       <a href="#interfaces">Terminal &amp; web</a>
+      <a href="#investigation">Domain investigations</a>
+      <a href="#connections">Connections</a>
       <a href="#filters">Display filters</a>
       <a href="#pcap">Offline PCAP files</a>
       <a href="#limits">Counters &amp; retention</a>
@@ -45,7 +47,7 @@
 
     <main id="main" class="docs-content">
       <div class="docs-title">
-        <p class="eyebrow"><span></span> PKT / DOCUMENTATION / v0.1.0</p>
+        <p class="eyebrow"><span></span> PKT / DOCUMENTATION / v0.2.0</p>
         <h1>A closer look,<br>from the first packet.</h1>
         <p class="lead">Everything you need to build pkt, open a capture, and understand what you're looking at. Including where the boundaries are.</p>
       </div>
@@ -54,11 +56,18 @@
         <h2>One engine. Two ways to explore.</h2>
         <p>pkt is a Rust packet explorer with a native Linux <code>AF_PACKET</code> capture engine, an original packet decoder, a keyboard-first terminal interface, and a local web interface. It does not execute tcpdump or use libpcap.</p>
         <p>The capture and both views run in one process. There is no hosted capture service, cloud account, or remote collector.</p>
-        <div class="callout"><p><strong>This is the project website, not the capture application.</strong> The landing-page layouts are illustrations with synthetic data. To inspect real traffic, run pkt on your own Linux machine and open its local interface.</p></div>
+        <div class="callout"><p><strong>This is the project website, not the capture application.</strong> Screenshots show the real app: generated offline packets and a real google.com HTTPS investigation on macOS. Run pkt locally to inspect your own evidence; live capture and router-hop probes require Linux.</p></div>
       </section>
 
       <section id="installation" class="docs-section">
         <h2>Build &amp; first run</h2>
+        <p>Download static Linux amd64 or arm64 binaries and <code>SHA256SUMS</code> from <a href="https://github.com/asancheza/pkt/releases/tag/v0.2.0">v0.2.0 releases</a>. The installer selects your architecture, checks the download and installs to <code>~/.local/bin</code> without sudo or capture permissions:</p>
+        <div class="code-window"><div class="code-title"><span>Linux / review the script before execution</span><button class="copy-button" type="button" data-copy="install-code" hidden>Copy</button></div><pre><code id="install-code">curl -fL --proto '=https' --proto-redir '=https' \
+  https://raw.githubusercontent.com/asancheza/pkt/v0.2.0/install.sh \
+  -o install-pkt.sh
+sh install-pkt.sh
+~/.local/bin/pkt --trace google.com --web</code></pre></div>
+        <p>Add <code>~/.local/bin</code> to PATH if needed. Override the destination with <code>sh install-pkt.sh --prefix /absolute/bin/directory</code>. Checksums detect corruption; they are not independent release signatures.</p>
         <p>Use a current stable Rust toolchain supporting edition 2024. From a checkout of the pkt project on Linux:</p>
         <div class="code-window"><div class="code-title"><span>Build and find your network interface</span><button class="copy-button" type="button" data-copy="build-code" hidden>Copy</button></div><pre><code id="build-code">cargo build --release
 ./target/release/pkt --interfaces</code></pre></div>
@@ -66,7 +75,7 @@
         <div class="code-window"><div class="code-title"><span>Linux / from the project directory</span><button class="copy-button" type="button" data-copy="first-run-code" hidden>Copy</button></div><pre><code id="first-run-code">sudo setcap cap_net_raw=ep ./target/release/pkt
 ./target/release/pkt -i eth0 --tui --web</code></pre></div>
         <p>Replace <code>eth0</code> with your chosen interface. pkt prints a loopback URL with a random session token. Open the complete URL in your browser.</p>
-        <p>There is no release installer or published binary download workflow yet. Build from the project source rather than using an unprovided install script.</p>
+        <p>Source is available at <a href="https://github.com/asancheza/pkt">asancheza/pkt</a>. Clone it before using the build commands above. Reapply capture capabilities when replacing a binary.</p>
       </section>
 
       <section id="permissions" class="docs-section">
@@ -103,8 +112,34 @@
         </tbody></table></div>
         <h3>Web inspection</h3>
         <p>The local web view provides protocol buttons, a text filter, packet selection, decoded layers, a hex/ASCII inspector, ingestion activity, and JSON export. Keyboard shortcuts include <kbd>/</kbd> to focus the filter, <kbd>Space</kbd> to pause the view outside controls, and arrow keys to select packets.</p>
+        <p>The sidebar switches between Packets, Connections and Investigate domain. Open the command palette with <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>Cmd</kbd> + <kbd>K</kbd>. Resize the inspector vertically or drag the first pane's lower-right corner horizontally on desktop.</p>
         <p>The URL has the form <code>http://127.0.0.1:8790/&lt;session-token&gt;/</code>. Copy the exact URL printed at startup, including its token and trailing slash. The bare root is not the application.</p>
         <div class="callout"><p><strong>Pausing a view does not stop capture.</strong> New packets continue entering the bounded memory window. Resume to return to the current retained traffic.</p></div>
+      </section>
+
+      <section id="investigation" class="docs-section">
+        <h2>Investigate a domain</h2>
+        <div class="code-window"><div class="code-title"><span>No capture permissions required</span><button class="copy-button" type="button" data-copy="trace-code" hidden>Copy</button></div><pre><code id="trace-code"># JSON report; makes active network requests immediately
+pkt --trace google.com
+
+# Local panel; prefill only, then click Investigate domain
+pkt --trace google.com --web
+
+# Empty diagnostics workspace, no packet capture
+pkt --web</code></pre></div>
+        <p>Enter a public hostname, optionally prefixed with <code>https://</code>. Paths, credentials, ports and literal IP addresses are rejected. The system resolver is timed, a validated public IP is pinned, and TCP connects to port 443. TLS verifies the normal certificate chain and hostname using embedded public roots; custom enterprise trust stores are not loaded.</p>
+        <p>The client sends <code>HEAD /</code> using HTTP/1.1 and measures the first byte and response headers. HTTP time includes first-byte time. Informational responses such as 103 are skipped until final headers arrive. Redirects are displayed without following them. A 4xx or 5xx is a received HTTP response, not automatically a transport error.</p>
+        <p>On Linux, a separate IPv4 UDP route probe runs alongside HTTPS using increasing TTL and <code>IP_RECVERR</code>: one probe per hop, 24 hops maximum, 500 ms per hop. This does not execute traceroute or require CAP_NET_RAW. It follows the system route, not a forced capture interface. IPv6 HTTPS works; IPv6 router-hop tracing is not implemented. On macOS, the route limitation is displayed explicitly.</p>
+        <div class="callout"><p><strong>Missing router replies do not mean the request failed.</strong> Firewalls, NAT, ICMP filtering, rate limits and different UDP/TCP paths can limit route visibility. This is not a full browser load, redirect chain or HTTPS capture decryption.</p></div>
+        <p>Only one investigation runs per process at a time. Recent reports are limited to eight entries in browser memory, lost on reload, and can be exported as JSON. Investigations explicitly send DNS, HTTPS and UDP traffic to the chosen domain; they are not passive capture.</p>
+        <p>To correlate, start <code>pkt -i eth0 --web</code>, investigate from the panel, then choose <strong>View captured traffic</strong>. It filters by resolved IP addresses. Shared/CDN IPs may include other requests, capture may miss the system route, and the retained window may already have moved on. This is correlation, not exact request attribution or TCP stream reassembly.</p>
+      </section>
+
+      <section id="connections" class="docs-section">
+        <h2>Connections</h2>
+        <p>The Connections view groups TCP and UDP by transport and both endpoint addresses/ports. DNS packets belong to UDP connections. Each row shows packet count, wire bytes, observed span and TCP flags, calculated only from the engine's retained 2,000-packet window.</p>
+        <p>Select a row or press Enter to filter its packet IDs. Clear the connection filter to return to the whole stream. The browser may have received fewer packets if it is catching up. Packet/protocol cards remain lifetime totals rather than filtered connection totals.</p>
+        <p>Flags such as SYN, ACK, FIN and RST are evidence, not proof of a complete handshake or session. Reused endpoint tuples can share a group. pkt does not infer retransmissions, reconstruct streams or identify owning processes.</p>
       </section>
 
       <section id="filters" class="docs-section">
@@ -144,7 +179,7 @@
       <section id="limitations" class="docs-section">
         <h2>Capabilities &amp; limits</h2>
         <p>The decoder supports Ethernet, VLAN, ARP, IPv4/IPv6, common IPv6 extension headers, TCP, UDP, DNS headers over UDP, and ICMP/ICMPv6. It marks truncation and avoids treating non-initial fragments as transport headers.</p>
-        <p>pkt does not perform TCP/IP reassembly, checksum validation, reverse DNS resolution, TLS/QUIC decryption, browser request reconstruction, active domain tracing, or router-hop traceroute in v0.1.0. TCP port 443 is not labeled HTTPS simply because of its port.</p>
+        <p>pkt does not perform TCP/IP reassembly, checksum validation, reverse DNS resolution, TLS/QUIC capture decryption or browser request reconstruction. Active diagnostics send a separate verified HTTPS HEAD request and Linux IPv4 UDP route probes; they do not decrypt captured sessions. TCP port 443 is not labeled HTTPS simply because of its port.</p>
         <p>Capture visibility is restricted to the selected interface and the process's network namespace. Loopback can produce incoming/outgoing copies of the same packet; they are not deduplicated. Unrecognized link-layer formats remain available as bytes rather than being presented as successfully decoded.</p>
         <p>During live capture, traffic to and from the local dashboard's own loopback port is excluded from the display to prevent recursive capture of its HTTP polling. Offline files are not changed.</p>
       </section>
@@ -154,7 +189,7 @@
         <p><strong>Only inspect traffic you are authorized to capture.</strong> Retained bytes can contain sensitive data, including unencrypted payloads. Treat the screen, any exported JSON, and the local URL accordingly.</p>
         <ul>
           <li>The app binds its web server to IPv4 loopback, <code>127.0.0.1</code>, and generates a new random URL token each session.</li>
-          <li>It does not enable CORS, promiscuous mode, or packet injection.</li>
+          <li>It does not enable CORS or promiscuous mode. Passive capture does not inject packets; explicit diagnostics send HTTPS and UDP probes.</li>
           <li>It does not automatically write captures or send them to an external service.</li>
           <li>It drops elevated privileges after opening the capture descriptor.</li>
           <li>The URL token is not protection against other processes running as your user. Do not expose or proxy the port, or share its token.</li>
@@ -168,7 +203,7 @@
         <details><summary>The browser root returns 404</summary><p>This is expected. Use the complete startup URL, including its random session-token path and trailing slash. If the port is occupied, restart with <code>--web --port 0</code> to choose a free port.</p></details>
         <details><summary>No packets are visible</summary><p>Check <code>--interfaces</code>, select the active interface, and clear the display filter. In containers, pkt sees the container's network namespace rather than the host by default. Paused views are snapshots; resume to see the current retained window.</p></details>
         <details><summary>The capture is truncated or an exported file is larger than expected</summary><p>The default live snaplen is 256 bytes. Increase it explicitly if you need more retained data. JSON includes hex/ASCII text, metadata, and all matching retained packets, so its file size is not the original wire-byte count.</p></details>
-        <details><summary>Can I enter google.com and get its complete journey?</summary><p>Not in v0.1.0. Passive packet inspection is implemented; an active DNS → TCP → TLS → HTTP timeline and router-hop tracing are not. HTTPS application data is not decrypted by the capture engine.</p></details>
+        <details><summary>Can I enter google.com and get its complete journey?</summary><p>Use <code>pkt --trace google.com --web</code> and click Investigate domain. You get DNS, TCP, TLS, first byte, HTTP status, and separate Linux IPv4 router responses where available. It is one HEAD request, not a full browser journey. Redirects are not followed and captured HTTPS data is not decrypted.</p></details>
       </section>
 
       <section id="pages" class="docs-section">
@@ -182,7 +217,7 @@
     </main>
   </div>
 
-  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="index.html#product">Product</a><a href="guide.html">Documentation</a><a href="#privacy">Privacy</a></div><span class="footer-meta">v0.1.0 <span>·</span> Project website, not a capture service.</span></footer>
+  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="index.html#product">Product</a><a href="guide.html">Documentation</a><a href="#privacy">Privacy</a></div><span class="footer-meta">v0.2.0 <span>·</span> Project website, not a capture service.</span></footer>
   <div id="site-status" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
