@@ -1,6 +1,6 @@
 [package]
 name = "pkt"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Native Linux packet capture with a terminal and local web interface"
 license = "MIT"

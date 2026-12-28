@@ -7,13 +7,13 @@ Captura propia en Linux usando `AF_PACKET`: no ejecuta `tcpdump`, no enlaza
 ## Compilar y ejecutar en Linux
 
 Binarios estaticos para Linux amd64 y arm64 en
-[Releases](https://github.com/asancheza/pkt/releases/tag/v0.2.0).
+[Releases](https://github.com/asancheza/pkt/releases/tag/v0.2.1).
 El instalador descarga mediante HTTPS, comprueba SHA256SUMS e instala en
 `~/.local/bin`, sin sudo ni permisos de captura:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/asancheza/pkt/v0.2.0/install.sh -o install-pkt.sh
+  https://raw.githubusercontent.com/asancheza/pkt/v0.2.1/install.sh -o install-pkt.sh
 # Revisa el script antes de ejecutarlo.
 sh install-pkt.sh
 pkt --trace google.com --web

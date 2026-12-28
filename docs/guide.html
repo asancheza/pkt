@@ -47,7 +47,7 @@
 
     <main id="main" class="docs-content">
       <div class="docs-title">
-        <p class="eyebrow"><span></span> PKT / DOCUMENTATION / v0.2.0</p>
+        <p class="eyebrow"><span></span> PKT / DOCUMENTATION / v0.2.1</p>
         <h1>A closer look,<br>from the first packet.</h1>
         <p class="lead">Everything you need to build pkt, open a capture, and understand what you're looking at. Including where the boundaries are.</p>
       </div>
@@ -61,9 +61,9 @@
 
       <section id="installation" class="docs-section">
         <h2>Build &amp; first run</h2>
-        <p>Download static Linux amd64 or arm64 binaries and <code>SHA256SUMS</code> from <a href="https://github.com/asancheza/pkt/releases/tag/v0.2.0">v0.2.0 releases</a>. The installer selects your architecture, checks the download and installs to <code>~/.local/bin</code> without sudo or capture permissions:</p>
+        <p>Download static Linux amd64 or arm64 binaries and <code>SHA256SUMS</code> from <a href="https://github.com/asancheza/pkt/releases/tag/v0.2.1">v0.2.1 releases</a>. The installer selects your architecture, checks the download and installs to <code>~/.local/bin</code> without sudo or capture permissions:</p>
         <div class="code-window"><div class="code-title"><span>Linux / review the script before execution</span><button class="copy-button" type="button" data-copy="install-code" hidden>Copy</button></div><pre><code id="install-code">curl -fL --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/asancheza/pkt/v0.2.0/install.sh \
+  https://raw.githubusercontent.com/asancheza/pkt/v0.2.1/install.sh \
   -o install-pkt.sh
 sh install-pkt.sh
 ~/.local/bin/pkt --trace google.com --web</code></pre></div>
@@ -217,7 +217,7 @@ pkt --web</code></pre></div>
     </main>
   </div>
 
-  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="index.html#product">Product</a><a href="guide.html">Documentation</a><a href="#privacy">Privacy</a></div><span class="footer-meta">v0.2.0 <span>·</span> Project website, not a capture service.</span></footer>
+  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="index.html#product">Product</a><a href="guide.html">Documentation</a><a href="#privacy">Privacy</a></div><span class="footer-meta">v0.2.1 <span>·</span> Project website, not a capture service.</span></footer>
   <div id="site-status" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

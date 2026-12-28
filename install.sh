@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-version=v0.2.0
+version=v0.2.1
 prefix="${HOME:?HOME must be set}/.local/bin"
 if [ "$#" -ne 0 ]; then
     if [ "$#" -ne 2 ] || [ "$1" != "--prefix" ]; then
@@ -39,8 +39,10 @@ tmp=$(mktemp -d)
 trap 'rm -f "$tmp/archive.tar.gz" "$tmp/SHA256SUMS" "$tmp/expected" "$tmp/pkt"; rmdir "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 180 --retry 2 \
     "$base/$archive" -o "$tmp/archive.tar.gz"
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 180 --retry 2 \
     "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
 expected=$(awk -v name="$archive" '$2 == name { print $1 }' "$tmp/SHA256SUMS")
 if [ "${#expected}" -ne 64 ] || ! printf '%s\n' "$expected" | grep -Eq '^[0-9a-f]{64}$'; then
@@ -48,7 +50,7 @@ if [ "${#expected}" -ne 64 ] || ! printf '%s\n' "$expected" | grep -Eq '^[0-9a-f
     exit 1
 fi
 printf '%s  archive.tar.gz\n' "$expected" > "$tmp/expected"
-(cd "$tmp" && sha256sum --check expected)
+(cd "$tmp" && sha256sum -c expected)
 tar -xzf "$tmp/archive.tar.gz" -C "$tmp" pkt
 mkdir -p "$prefix"
 install -m 755 "$tmp/pkt" "$prefix/pkt"
