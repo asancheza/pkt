@@ -1,10 +1,56 @@
 use serde::Serialize;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TcpMetadata {
+    pub sequence: u32,
+    pub acknowledgment: u32,
+    pub flags: u16,
+    pub payload_len: Option<u32>,
+    pub truncated: bool,
+}
+
+impl TcpMetadata {
+    pub fn has_flag(&self, flag: u16) -> bool {
+        self.flags & flag != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub enum CaptureResolution {
+    Decimal(u8),
+    Binary(u8),
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CaptureMetadata {
+    pub section: u32,
+    pub interface_id: u32,
+    pub name: Option<String>,
+    pub snaplen: u32,
+    pub timestamp_resolution: CaptureResolution,
+    #[serde(serialize_with = "serialize_timestamp_ns")]
+    pub timestamp_ticks: Option<u64>,
+    pub timestamp_offset_seconds: i64,
+    pub timestamp_note: Option<String>,
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Packet {
     pub id: u64,
     pub timestamp: f64,
+    #[serde(serialize_with = "serialize_timestamp_ns")]
+    pub timestamp_ns: Option<u64>,
+    pub timestamp_source: String,
+    pub ingested_at: f64,
+    #[serde(skip_serializing)]
+    pub raw: Vec<u8>,
+    pub linktype: u32,
+    pub capture_metadata: Option<CaptureMetadata>,
+    pub source_socket: Option<SocketAddr>,
+    pub destination_socket: Option<SocketAddr>,
+    pub tcp: Option<TcpMetadata>,
+    pub fragmented: bool,
     pub source: String,
     pub destination: String,
     pub protocol: String,
@@ -13,6 +59,16 @@ pub struct Packet {
     pub info: String,
     pub layers: Vec<(String, String)>,
     pub hex: String,
+}
+
+fn serialize_timestamp_ns<S: serde::Serializer>(
+    value: &Option<u64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match value {
+        Some(value) => serializer.serialize_some(&value.to_string()),
+        None => serializer.serialize_none(),
+    }
 }
 
 impl Packet {
@@ -66,6 +122,16 @@ pub fn decode(data: &[u8], length: u32, timestamp: f64, linktype: u32) -> Packet
     let mut packet = Packet {
         id: 0,
         timestamp,
+        timestamp_ns: None,
+        timestamp_source: "provided".into(),
+        ingested_at: 0.0,
+        raw: data.to_vec(),
+        linktype,
+        capture_metadata: None,
+        source_socket: None,
+        destination_socket: None,
+        tcp: None,
+        fragmented: false,
         source: "-".into(),
         destination: "-".into(),
         protocol: "OTHER".into(),
@@ -142,6 +208,8 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
     }
     let mut bytes = &data[offset..];
     let next;
+    let (source_ip, destination_ip);
+    let mut transport_len;
     match ether {
         0x0806 => {
             p.protocol = "ARP".into();
@@ -177,8 +245,10 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
                 return Err("Truncated IPv4 options");
             }
             bytes = &bytes[..bytes.len().min(total)];
-            p.source = Ipv4Addr::new(bytes[12], bytes[13], bytes[14], bytes[15]).to_string();
-            p.destination = Ipv4Addr::new(bytes[16], bytes[17], bytes[18], bytes[19]).to_string();
+            source_ip = IpAddr::V4(Ipv4Addr::new(bytes[12], bytes[13], bytes[14], bytes[15]));
+            destination_ip = IpAddr::V4(Ipv4Addr::new(bytes[16], bytes[17], bytes[18], bytes[19]));
+            p.source = source_ip.to_string();
+            p.destination = destination_ip.to_string();
             p.layers.push((
                 "IPv4".into(),
                 format!(
@@ -187,11 +257,13 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
                     u16be(bytes, 4)
                 ),
             ));
+            p.fragmented = u16be(bytes, 6) & 0x3fff != 0;
             if u16be(bytes, 6) & 0x1fff != 0 {
                 p.info = format!("Fragment offset {}", (u16be(bytes, 6) & 0x1fff) * 8);
                 return Ok(());
             }
             next = bytes[9];
+            transport_len = total - header;
             bytes = &bytes[header..];
         }
         0x86dd => {
@@ -202,9 +274,12 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
             if bytes[0] >> 4 != 6 {
                 return Err("Invalid IPv6 version");
             }
-            p.source = Ipv6Addr::from(<[u8; 16]>::try_from(&bytes[8..24]).unwrap()).to_string();
-            p.destination =
-                Ipv6Addr::from(<[u8; 16]>::try_from(&bytes[24..40]).unwrap()).to_string();
+            source_ip = IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(&bytes[8..24]).unwrap()));
+            destination_ip = IpAddr::V6(Ipv6Addr::from(
+                <[u8; 16]>::try_from(&bytes[24..40]).unwrap(),
+            ));
+            p.source = source_ip.to_string();
+            p.destination = destination_ip.to_string();
             p.layers.push((
                 "IPv6".into(),
                 format!(
@@ -214,6 +289,7 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
                 ),
             ));
             let mut proto = bytes[6];
+            transport_len = usize::from(u16be(bytes, 4));
             let end = bytes.len().min(40 + usize::from(u16be(bytes, 4)));
             bytes = &bytes[40..end];
             for _ in 0..16 {
@@ -231,15 +307,19 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
                 if bytes.len() < size {
                     return Err("Truncated IPv6 extension");
                 }
-                if proto == 44 && u16be(bytes, 2) & 0xfff8 != 0 {
-                    p.info = "IPv6 non-initial fragment".into();
-                    return Ok(());
+                if proto == 44 {
+                    p.fragmented = u16be(bytes, 2) & 0xfff9 != 0;
+                    if u16be(bytes, 2) & 0xfff8 != 0 {
+                        p.info = "IPv6 non-initial fragment".into();
+                        return Ok(());
+                    }
                 }
                 p.layers.push((
                     "IPv6 extension".into(),
                     format!("Type {proto} | {size} bytes"),
                 ));
                 proto = bytes[0];
+                transport_len -= size;
                 bytes = &bytes[size..];
             }
             next = proto;
@@ -259,7 +339,13 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
             if header < 20 {
                 return Err("Invalid TCP header length");
             }
-            ports(p, u16be(bytes, 0), u16be(bytes, 2));
+            ports(
+                p,
+                source_ip,
+                destination_ip,
+                u16be(bytes, 0),
+                u16be(bytes, 2),
+            );
             let flags = [
                 (0x01, "FIN"),
                 (0x02, "SYN"),
@@ -278,6 +364,15 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
                 .join(", ");
             let seq = u32::from_be_bytes(bytes[4..8].try_into().unwrap());
             let ack = u32::from_be_bytes(bytes[8..12].try_into().unwrap());
+            p.tcp = Some(TcpMetadata {
+                sequence: seq,
+                acknowledgment: ack,
+                flags: u16::from(bytes[13]) | (u16::from(bytes[12] & 1) << 8),
+                payload_len: (!p.fragmented)
+                    .then(|| transport_len.checked_sub(header).map(|len| len as u32))
+                    .flatten(),
+                truncated: bytes.len() < transport_len || bytes.len() < header,
+            });
             p.info = format!("[{flags}] Seq={seq} Ack={ack} Win={}", u16be(bytes, 14));
             p.layers.push(("TCP".into(), p.info.clone()));
             if bytes.len() < header {
@@ -297,7 +392,7 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
             if len < 8 {
                 return Err("Invalid UDP length");
             }
-            ports(p, src, dst);
+            ports(p, source_ip, destination_ip, src, dst);
             p.info = format!("UDP length {len}");
             p.layers.push(("UDP".into(), p.info.clone()));
             let payload = &bytes[8..bytes.len().min(len)];
@@ -332,18 +427,17 @@ fn decode_layers(data: &[u8], linktype: u32, p: &mut Packet) -> Result<(), &'sta
     Ok(())
 }
 
-fn ports(p: &mut Packet, src: u16, dst: u16) {
-    for (address, port) in [(&mut p.source, src), (&mut p.destination, dst)] {
-        *address = if address.contains(':') {
-            format!("[{address}]:{port}")
-        } else {
-            format!("{address}:{port}")
-        };
-    }
+fn ports(p: &mut Packet, source: IpAddr, destination: IpAddr, src: u16, dst: u16) {
+    let source = SocketAddr::new(source, src);
+    let destination = SocketAddr::new(destination, dst);
+    p.source_socket = Some(source);
+    p.destination_socket = Some(destination);
+    p.source = source.to_string();
+    p.destination = destination.to_string();
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub fn dns_frame() -> Vec<u8> {
@@ -375,6 +469,14 @@ mod tests {
         assert!(p.info.contains("0x1234"));
         assert!(p.matches("dns 192.0.2.53"));
         assert!(!p.matches("tcp"));
+        assert_eq!(p.source_socket, Some("192.0.2.1:50000".parse().unwrap()));
+        assert_eq!(p.destination_socket, Some("192.0.2.53:53".parse().unwrap()));
+        assert_eq!(p.raw, data);
+        assert_eq!(p.linktype, 1);
+        assert_eq!(p.timestamp_source, "provided");
+        let json = serde_json::to_value(&p).unwrap();
+        assert!(json.get("raw").is_none());
+        assert_eq!(json["source_socket"], "192.0.2.1:50000");
     }
 
     #[test]
@@ -388,6 +490,20 @@ mod tests {
         assert_eq!(p.protocol, "IPv4");
         assert_eq!(p.source, "192.0.2.1");
         assert!(p.info.contains("Fragment"));
+        assert!(p.fragmented);
+        assert!(p.source_socket.is_none());
+        assert!(p.tcp.is_none());
+    }
+
+    #[test]
+    fn serializes_nanoseconds_as_lossless_decimal_string_or_null() {
+        let mut packet = decode(&[], 0, 0.0, 101);
+        assert!(serde_json::to_value(&packet).unwrap()["timestamp_ns"].is_null());
+        packet.timestamp_ns = Some(1_700_000_000_123_456_789);
+        assert_eq!(
+            serde_json::to_value(&packet).unwrap()["timestamp_ns"],
+            "1700000000123456789"
+        );
     }
 
     #[test]
@@ -419,5 +535,70 @@ mod tests {
         assert_eq!(p.protocol, "TCP");
         assert_eq!(p.source, "[::1]:443");
         assert!(p.info.contains("SYN, ACK"));
+        assert_eq!(p.source_socket, Some("[::1]:443".parse().unwrap()));
+        let tcp = p.tcp.unwrap();
+        assert_eq!(tcp.flags, 0x12);
+        assert_eq!(tcp.payload_len, Some(0));
+        assert!(!tcp.truncated);
+    }
+
+    #[test]
+    fn tcp_metadata_respects_truncation_options_padding_and_fragment_boundaries() {
+        let original = crate::flow::tests::tcp(u32::MAX, 0x19, 8);
+        let mut bytes = original.raw;
+        bytes[28..32].copy_from_slice(&123u32.to_be_bytes());
+        for n in 0..bytes.len() {
+            let p = decode(&bytes[..n], bytes.len() as u32, 1.0, 101);
+            if n < 40 {
+                assert!(p.tcp.is_none());
+                assert!(p.source_socket.is_none());
+            } else {
+                let tcp = p.tcp.unwrap();
+                assert_eq!(tcp.sequence, u32::MAX);
+                assert_eq!(tcp.acknowledgment, 123);
+                assert_eq!(tcp.payload_len, Some(8));
+                assert!(tcp.truncated);
+            }
+        }
+        bytes.extend_from_slice(&[0; 20]);
+        let p = decode(&bytes, bytes.len() as u32, 1.0, 101);
+        assert_eq!(p.tcp.as_ref().unwrap().payload_len, Some(8));
+        assert!(!p.tcp.unwrap().truncated);
+        bytes[6..8].copy_from_slice(&0x2000u16.to_be_bytes());
+        let p = decode(&bytes, bytes.len() as u32, 1.0, 101);
+        assert!(p.fragmented);
+        assert_eq!(p.tcp.unwrap().payload_len, None);
+        bytes[6..8].fill(0);
+        bytes[32] = 0xf0;
+        let p = decode(&bytes, bytes.len() as u32, 1.0, 101);
+        assert!(p.tcp.as_ref().unwrap().truncated);
+        assert_eq!(p.tcp.unwrap().payload_len, None);
+        assert!(p.info.contains("Truncated TCP options"));
+    }
+
+    #[test]
+    fn ipv6_noninitial_and_first_fragments_do_not_invent_complete_payloads() {
+        let original = crate::flow::tests::tcp(10, 0x10, 0);
+        let mut bytes = vec![0; 48];
+        bytes[0] = 0x60;
+        bytes[4..6].copy_from_slice(&28u16.to_be_bytes());
+        bytes[6] = 44;
+        bytes[23] = 1;
+        bytes[39] = 2;
+        bytes[40] = 6;
+        bytes.extend_from_slice(&original.raw[20..]);
+        bytes[43] = 1;
+        let p = decode(&bytes, bytes.len() as u32, 0.0, 101);
+        assert!(p.fragmented);
+        assert_eq!(p.tcp.unwrap().payload_len, None);
+        bytes[43] = 8;
+        let p = decode(&bytes, bytes.len() as u32, 0.0, 101);
+        assert!(p.fragmented);
+        assert!(p.tcp.is_none());
+        assert!(p.source_socket.is_none());
+        bytes[43] = 0;
+        let p = decode(&bytes, bytes.len() as u32, 0.0, 101);
+        assert!(!p.fragmented);
+        assert_eq!(p.tcp.unwrap().payload_len, Some(0));
     }
 }

@@ -1,21 +1,26 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
-    net::{IpAddr, SocketAddr},
-    sync::Arc,
+    net::IpAddr,
     time::{Duration, Instant},
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-    time::timeout,
-};
-use tokio_rustls::{
-    TlsConnector,
-    rustls::{ClientConfig, RootCertStore, pki_types::ServerName},
-};
+use tokio::io::AsyncReadExt;
 
-const WAIT: Duration = Duration::from_secs(5);
+#[path = "trace/dns.rs"]
+mod dns;
+#[path = "trace/engine.rs"]
+mod engine;
+#[path = "trace/policy.rs"]
+mod policy;
+pub use dns::DnsObservation;
+#[allow(unused_imports)]
+// Public integration API; main/web are wired in a separate workstream.
+pub use engine::{
+    ConnectionAttempt, InvestigationRequest, RedirectLeg, RequestMetadata, RequestMethod,
+    RequestOptions, investigate, investigate_request, investigate_with_policy,
+};
+pub use policy::InvestigationPolicy;
+
 const ROUTE_PORT: u16 = 33434;
 const ROUTE_HOPS: u32 = 24;
 const ROUTE_WAIT: Duration = Duration::from_millis(500);
@@ -41,6 +46,11 @@ pub struct Hop {
 
 #[derive(Debug, Serialize)]
 pub struct Report {
+    pub investigation_id: String,
+    pub request: RequestMetadata,
+    pub redirects: Vec<RedirectLeg>,
+    pub dns_observations: Vec<DnsObservation>,
+    pub connection_attempts: Vec<ConnectionAttempt>,
     pub domain: String,
     pub addresses: Vec<IpAddr>,
     pub target: Option<IpAddr>,
@@ -54,35 +64,20 @@ pub struct Report {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)] // Preserve the original domain-only integration DTO.
 pub struct Request {
     pub domain: String,
 }
 
+#[allow(dead_code)] // Compatibility validation wrapper.
 pub fn domain(input: &str) -> Result<String> {
-    let value = input
-        .trim()
-        .strip_prefix("https://")
-        .unwrap_or(input.trim());
-    let value = value
-        .strip_suffix('/')
-        .unwrap_or(value)
-        .to_ascii_lowercase();
-    if value.len() > 253
-        || !value.contains('.')
-        || value.parse::<IpAddr>().is_ok()
-        || !value.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
+    let request = InvestigationRequest::new(input, RequestOptions::default())?;
+    if let Ok(ip) = request.hostname().parse()
+        && !InvestigationPolicy::default().permits(ip)
     {
-        bail!("Enter a public hostname such as google.com, without a path, port or credentials");
+        bail!("Private/special IP literals require an eligible startup CIDR policy");
     }
-    Ok(value)
+    Ok(request.hostname().to_owned())
 }
 
 pub fn public_ip(ip: IpAddr) -> bool {
@@ -132,247 +127,6 @@ fn stage(
     });
 }
 
-pub async fn investigate(input: &str) -> Result<Report> {
-    let domain = domain(input)?;
-    let start = Instant::now();
-    let mut report = Report {
-        domain, addresses: Vec::new(), target: None, stages: Vec::new(), hops: Vec::new(),
-        route_note: "UDP probes, one per TTL, max 24 hops / 500 ms each. Routers may not answer. Uses the system route, not a selected capture interface.".into(),
-        route_fields: vec![
-            ("Platform".into(), std::env::consts::OS.into()),
-            ("Transport".into(), "UDP over IPv4; no external traceroute process".into()),
-            ("Destination port".into(), ROUTE_PORT.to_string()),
-            ("Maximum TTL".into(), ROUTE_HOPS.to_string()),
-            ("Wait per hop".into(), format!("{} ms", ROUTE_WAIT.as_millis())),
-            ("Payload".into(), "8 bytes; one probe per TTL".into()),
-            ("Route policy".into(), "System route, not bound to the capture interface".into()),
-            ("Availability".into(), "Linux IPv4 only. Configuration does not imply probes were sent or answered.".into()),
-        ],
-        request_error: None, route_error: None, elapsed_ms: 0.0,
-    };
-    let dns_start = Instant::now();
-    let result = timeout(WAIT, tokio::net::lookup_host((report.domain.clone(), 443))).await;
-    let addresses = match result {
-        Ok(Ok(addresses)) => addresses
-            .map(|a| a.ip())
-            .collect::<std::collections::BTreeSet<_>>(),
-        other => {
-            report.request_error = Some(match other {
-                Ok(Err(e)) => format!("DNS: {e}"),
-                _ => "DNS timed out".into(),
-            });
-            report.stages.push(Stage {
-                name: "DNS".into(),
-                ms: dns_start.elapsed().as_secs_f64() * 1000.0,
-                detail: report.request_error.clone().unwrap(),
-                ok: false,
-                fields: vec![
-                    ("Hostname".into(), report.domain.clone()),
-                    (
-                        "Resolver".into(),
-                        "System getaddrinfo; may use caches or hosts configuration".into(),
-                    ),
-                    ("Timeout".into(), format!("{} seconds", WAIT.as_secs())),
-                ],
-            });
-            report.elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            report.route_error = Some("No resolved target available".into());
-            return Ok(report);
-        }
-    };
-    report.addresses = addresses.into_iter().collect();
-    // Pin the chosen, validated address for both TCP and routing; never re-resolve for TLS.
-    let target = report
-        .addresses
-        .iter()
-        .copied()
-        .find(|ip| ip.is_ipv4() && public_ip(*ip))
-        .or_else(|| report.addresses.iter().copied().find(|ip| public_ip(*ip)));
-    let Some(target) = target else {
-        bail!(
-            "The hostname did not resolve to a permitted public address; private and special-use networks are not probed"
-        );
-    };
-    report.target = Some(target);
-    stage(
-        &mut report.stages,
-        "DNS",
-        dns_start,
-        format!(
-            "System resolver: {} address(es); selected {target}",
-            report.addresses.len()
-        ),
-        vec![
-            ("Hostname".into(), report.domain.clone()),
-            ("Resolver".into(), "System getaddrinfo; may use caches or hosts configuration".into()),
-            ("Resolved IPv4".into(), report.addresses.iter().filter(|ip|ip.is_ipv4()).map(ToString::to_string).collect::<Vec<_>>().join("\n")),
-            ("Resolved IPv6".into(), report.addresses.iter().filter(|ip|ip.is_ipv6()).map(ToString::to_string).collect::<Vec<_>>().join("\n")),
-            ("Selected target".into(), target.to_string()),
-            ("Selection policy".into(), "One permitted public IPv4 preferred, otherwise public IPv6; target pinned for the connection".into()),
-            ("Not exposed".into(), "DNS TTLs, nameservers, CNAME chain and cache-hit status are not provided by this resolver API".into()),
-        ],
-    );
-    let host = report.domain.clone();
-    let (https, route) = tokio::join!(
-        https(&host, target),
-        tokio::task::spawn_blocking(move || route(target))
-    );
-    let (mut stages, error) = https;
-    report.stages.append(&mut stages);
-    report.request_error = error;
-    match route {
-        Ok(Ok((hops, note))) => {
-            report.hops = hops;
-            if let Some(note) = note {
-                report.route_note = note;
-            }
-        }
-        Ok(Err(e)) => report.route_error = Some(format!("{e:#}")),
-        Err(e) => report.route_error = Some(format!("Route task failed: {e}")),
-    }
-    report.elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-    Ok(report)
-}
-
-async fn https(host: &str, target: IpAddr) -> (Vec<Stage>, Option<String>) {
-    let mut stages = Vec::new();
-    let mut current = "TCP";
-    let mut started = Instant::now();
-    let result: Result<()> = async {
-        let tcp = timeout(WAIT, TcpStream::connect(SocketAddr::new(target, 443)))
-            .await
-            .context("TCP timed out")??;
-        stage(
-            &mut stages,
-            "TCP",
-            started,
-            format!(
-                "Connected to {}; local port {}",
-                tcp.peer_addr()?,
-                tcp.local_addr()?.port()
-            ),
-            vec![
-                ("Remote endpoint".into(), tcp.peer_addr()?.to_string()),
-                ("Local port".into(), tcp.local_addr()?.port().to_string()),
-                ("Address family".into(), if target.is_ipv4() {"IPv4"} else {"IPv6"}.into()),
-                ("Connection policy".into(), "One pinned address, port 443; no fallback or connection retry".into()),
-                ("Timing".into(), "Socket connect duration; not an inferred packet-level SYN/SYN-ACK breakdown".into()),
-            ],
-        );
-        current = "TLS";
-        started = Instant::now();
-        let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let mut config = ClientConfig::builder_with_provider(Arc::new(
-            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-        config.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let name = ServerName::try_from(host.to_string())?;
-        let mut stream = timeout(
-            WAIT,
-            TlsConnector::from(Arc::new(config)).connect(name, tcp),
-        )
-        .await
-        .context("TLS timed out")??;
-        let session = stream.get_ref().1;
-        let version = session.protocol_version().context("TLS protocol was not reported")?;
-        let cipher = session.negotiated_cipher_suite().context("TLS cipher suite was not reported")?;
-        let certificates = session.peer_certificates().context("TLS peer certificate chain was not reported")?;
-        let mut tls_fields = vec![
-            ("Server name / SNI".into(), host.into()),
-            ("Negotiated protocol".into(), format!("{version:?}")),
-            ("Cipher suite".into(), format!("{:?}", cipher.suite())),
-            ("ALPN".into(), match session.alpn_protocol() {
-                Some(value) => std::str::from_utf8(value).context("Non-UTF8 ALPN protocol")?.into(),
-                None => "Not negotiated; client requested HTTP/1.1".into(),
-            }),
-            ("Verification".into(), "Certificate chain and hostname accepted by rustls using embedded public roots".into()),
-            ("Peer chain".into(), format!("{} certificate(s) sent by the server; a root need not be included", certificates.len())),
-        ];
-        match certificates.first() {
-            Some(certificate) => match certificate_fields(certificate.as_ref()) {
-                Ok(mut fields) => tls_fields.append(&mut fields),
-                Err(error) => tls_fields.push(("Certificate metadata".into(), format!("Unavailable: {error:#}. TLS verification succeeded."))),
-            },
-            None => tls_fields.push(("Certificate metadata".into(), "No leaf certificate was reported".into())),
-        }
-        stage(
-            &mut stages,
-            "TLS",
-            started,
-            format!("{version:?}; certificate and hostname verified"),
-            tls_fields,
-        );
-        current = "HTTP";
-        started = Instant::now();
-        let request = format!(
-            "HEAD / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: pkt/{}\r\nConnection: close\r\n\r\n",
-            env!("CARGO_PKG_VERSION")
-        );
-        timeout(WAIT, stream.write_all(request.as_bytes()))
-            .await
-            .context("HTTP write timed out")??;
-        let mut first = [0; 1];
-        if timeout(WAIT, stream.read(&mut first))
-            .await
-            .context("First byte timed out")??
-            == 0
-        {
-            bail!("Connection closed before the HTTP response");
-        }
-        stage(
-            &mut stages,
-            "First byte",
-            started,
-            "Time from HEAD request write to the first response byte".into(),
-            vec![
-                ("Clock origin".into(), "Immediately before writing the HEAD request".into()),
-                ("Bytes observed".into(), "1 response byte from this client's HTTPS connection".into()),
-                ("Includes".into(), "Request write, network travel and server wait; not pure server processing time".into()),
-                ("Does not measure".into(), "A full response body, redirects or browser resources".into()),
-            ],
-        );
-        let response = timeout(WAIT, response_headers(&mut stream, vec![first[0]]))
-            .await
-            .context("HTTP headers timed out")??;
-        stage(&mut stages, "HTTP", started, response.summary, vec![
-            ("Request".into(), request),
-            ("Response headers".into(), response.headers),
-            ("Header bytes".into(), response.header_bytes.to_string()),
-            ("Informational responses".into(), response.interim.to_string()),
-            ("Timing".into(), "From request write through final response headers; includes First byte".into()),
-            ("Body / redirects".into(), "HEAD / only; no response body requested and no redirects followed".into()),
-            ("Redaction".into(), "Cookie/authorization headers, CSP nonces and header names containing token, api-key or secret are redacted. Review other fields before sharing.".into()),
-        ]);
-        Ok(())
-    }
-    .await;
-    let error = result.err().map(|e| format!("{current}: {e:#}"));
-    if let Some(error) = &error {
-        stages.push(Stage {
-            name: current.into(),
-            ms: started.elapsed().as_secs_f64() * 1000.0,
-            detail: error.clone(),
-            ok: false,
-            fields: vec![
-                ("Attempted phase".into(), current.into()),
-                ("Hostname".into(), host.into()),
-                (
-                    "Pinned destination".into(),
-                    SocketAddr::new(target, 443).to_string(),
-                ),
-                (
-                    "Timeout per operation".into(),
-                    format!("{} seconds", WAIT.as_secs()),
-                ),
-            ],
-        });
-    }
-    (stages, error)
-}
-
 fn certificate_fields(der: &[u8]) -> Result<Vec<(String, String)>> {
     let (_, certificate) = x509_parser::parse_x509_certificate(der)
         .map_err(|error| anyhow::anyhow!("X.509 metadata could not be parsed: {error}"))?;
@@ -411,10 +165,14 @@ fn certificate_fields(der: &[u8]) -> Result<Vec<(String, String)>> {
 }
 
 struct HttpResponse {
+    status: u16,
+    location: Option<String>,
     summary: String,
     headers: String,
     header_bytes: usize,
     interim: usize,
+    body_prefix: Vec<u8>,
+    content_length: Option<u64>,
 }
 
 async fn response_headers(
@@ -423,30 +181,80 @@ async fn response_headers(
 ) -> Result<HttpResponse> {
     let mut consumed = 0;
     let mut interim = 0;
+    let mut search_from = 0;
     loop {
-        if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
-            let end = end + 4;
+        if let Some(end) = bytes[search_from..]
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+        {
+            let end = search_from + end + 4;
             consumed += end;
             if consumed > 16384 {
                 bail!("HTTP response headers exceed 16 KiB");
             }
             let code = status_code(&bytes[..end])?;
             if (100..200).contains(&code) && code != 101 {
+                inspected_headers(&bytes[..end])?;
                 interim += 1;
                 bytes.drain(..end);
+                search_from = 0;
                 continue;
             }
+            let headers = inspected_headers(&bytes[..end])?;
+            let mut locations = std::str::from_utf8(&bytes[..end])?
+                .split("\r\n")
+                .skip(1)
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(name, _)| name.eq_ignore_ascii_case("location"))
+                .map(|(_, value)| value.trim().to_owned());
+            let location = locations.next();
+            if locations.next().is_some() {
+                bail!("Ambiguous duplicate Location headers");
+            }
+            let mut lengths = std::str::from_utf8(&bytes[..end])?
+                .split("\r\n")
+                .skip(1)
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .map(|(_, value)| value.trim());
+            let content_length = lengths
+                .next()
+                .map(|value| {
+                    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                        bail!("Invalid Content-Length");
+                    }
+                    value.parse::<u64>().context("Invalid Content-Length")
+                })
+                .transpose()?;
+            if lengths.next().is_some() {
+                bail!("Ambiguous duplicate Content-Length headers");
+            }
+            if content_length.is_some()
+                && std::str::from_utf8(&bytes[..end])?
+                    .split("\r\n")
+                    .filter_map(|line| line.split_once(':'))
+                    .any(|(name, _)| name.eq_ignore_ascii_case("transfer-encoding"))
+            {
+                bail!("Ambiguous Content-Length with Transfer-Encoding");
+            }
             return Ok(HttpResponse {
+                status: code,
+                location,
                 summary: response_summary(&bytes[..end])?,
-                headers: inspected_headers(&bytes[..end])?,
+                headers,
                 header_bytes: consumed,
                 interim,
+                body_prefix: bytes[end..].to_vec(),
+                content_length,
             });
         }
-        if consumed + bytes.len() > 16384 {
+        if consumed + bytes.len() >= 16384 {
             bail!("HTTP response headers exceed 16 KiB");
         }
-        let mut chunk = [0u8; 1024];
+        search_from = bytes.len().saturating_sub(3);
+        // Do not consume a body prefix while looking for the final header
+        // delimiter: even a one-byte GET body budget remains effective.
+        let mut chunk = [0u8; 1];
         let n = stream.read(&mut chunk).await?;
         if n == 0 {
             bail!("Incomplete HTTP headers");
@@ -519,8 +327,19 @@ fn status_code(bytes: &[u8]) -> Result<u16> {
         .next()
         .context("Missing HTTP status")?;
     let status = std::str::from_utf8(status)?;
+    if status
+        .trim_end_matches('\r')
+        .bytes()
+        .any(|b| b.is_ascii_control())
+    {
+        bail!("Control character in HTTP status");
+    }
     let parts: Vec<_> = status.split_whitespace().collect();
-    if parts.len() < 2 || !matches!(parts[0], "HTTP/1.1" | "HTTP/1.0") {
+    if parts.len() < 2
+        || !matches!(parts[0], "HTTP/1.1" | "HTTP/1.0")
+        || parts[1].len() != 3
+        || !parts[1].bytes().all(|b| b.is_ascii_digit())
+    {
         bail!("Invalid HTTP status line");
     }
     let code = parts[1]
@@ -545,13 +364,13 @@ fn response_summary(bytes: &[u8]) -> Result<String> {
             .map(|(_, v)| v.trim())
     });
     Ok(match location.filter(|_| (300..400).contains(&code)) {
-        Some(location) => format!("{status}; redirect to {location} (not followed)"),
-        None => format!("{status}; HEAD / only, not a browser page load"),
+        Some(location) => format!("{status}; redirect to {location}"),
+        None => format!("{status}; not a browser page load"),
     })
 }
 
 #[cfg(not(target_os = "linux"))]
-fn route(_: IpAddr) -> Result<(Vec<Hop>, Option<String>)> {
+fn route_until(_: IpAddr, _: Instant) -> Result<(Vec<Hop>, Option<String>)> {
     Ok((
         Vec::new(),
         Some("Router-hop tracing requires Linux. HTTPS diagnostics work on this platform.".into()),
@@ -559,39 +378,79 @@ fn route(_: IpAddr) -> Result<(Vec<Hop>, Option<String>)> {
 }
 
 #[cfg(target_os = "linux")]
-fn route(target: IpAddr) -> Result<(Vec<Hop>, Option<String>)> {
+fn route_until(target: IpAddr, deadline: Instant) -> Result<(Vec<Hop>, Option<String>)> {
     use std::{
-        net::{Ipv4Addr, UdpSocket},
+        net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
         os::fd::AsRawFd,
     };
-    let IpAddr::V4(target) = target else {
-        return Ok((
-            Vec::new(),
-            Some("IPv6 router-hop tracing is not implemented; HTTPS can still use IPv6.".into()),
-        ));
-    };
-    let socket = UdpSocket::bind("0.0.0.0:0")?;
-    socket.connect((target, ROUTE_PORT))?;
+    let v6 = target.is_ipv6();
+    let socket = UdpSocket::bind(if v6 { "[::]:0" } else { "0.0.0.0:0" })?;
+    socket.connect(SocketAddr::new(target, ROUTE_PORT))?;
     let fd = socket.as_raw_fd();
     let enabled: libc::c_int = 1;
     if unsafe {
         libc::setsockopt(
             fd,
-            libc::IPPROTO_IP,
-            libc::IP_RECVERR,
+            if v6 {
+                libc::IPPROTO_IPV6
+            } else {
+                libc::IPPROTO_IP
+            },
+            if v6 {
+                libc::IPV6_RECVERR
+            } else {
+                libc::IP_RECVERR
+            },
             (&enabled as *const libc::c_int).cast(),
             std::mem::size_of_val(&enabled) as _,
         )
     } != 0
     {
-        return Err(std::io::Error::last_os_error()).context("Cannot enable Linux IP_RECVERR");
+        return Err(std::io::Error::last_os_error())
+            .context("Cannot enable Linux IP_RECVERR/IPV6_RECVERR");
     }
     let mut hops = Vec::new();
     for ttl in 1u32..=ROUTE_HOPS {
-        socket.set_ttl(ttl)?;
+        if Instant::now() >= deadline {
+            return Ok((hops, Some("Router probes stopped at the total investigation deadline; partial hops retained.".into())));
+        }
+        let set_hop_limit = if v6 {
+            let limit = ttl as libc::c_int;
+            if unsafe {
+                libc::setsockopt(
+                    fd,
+                    libc::IPPROTO_IPV6,
+                    libc::IPV6_UNICAST_HOPS,
+                    (&limit as *const libc::c_int).cast(),
+                    std::mem::size_of_val(&limit) as _,
+                )
+            } == 0
+            {
+                Ok(())
+            } else {
+                Err(std::io::Error::last_os_error())
+            }
+        } else {
+            socket.set_ttl(ttl)
+        };
+        if let Err(error) = set_hop_limit {
+            return Ok((
+                hops,
+                Some(format!(
+                    "Cannot set UDP hop limit: {error}; partial hops retained."
+                )),
+            ));
+        }
         let payload = [b'p', b'k', b't', b'!', 0, 0, 0, ttl as u8];
         let start = Instant::now();
-        socket.send(&payload).context("UDP route probe failed")?;
+        if let Err(error) = socket.send(&payload) {
+            return Ok((
+                hops,
+                Some(format!(
+                    "UDP route probe failed: {error}; partial hops retained."
+                )),
+            ));
+        }
         let mut hop = Hop {
             ttl,
             address: None,
@@ -600,7 +459,7 @@ fn route(target: IpAddr) -> Result<(Vec<Hop>, Option<String>)> {
             icmp_type: None,
             icmp_code: None,
         };
-        while start.elapsed() < ROUTE_WAIT {
+        while start.elapsed() < ROUTE_WAIT && Instant::now() < deadline {
             let mut data = [0u8; 512];
             let mut control = [0usize; 64];
             let mut iov = libc::iovec {
@@ -619,7 +478,12 @@ fn route(target: IpAddr) -> Result<(Vec<Hop>, Option<String>)> {
                 if error.kind() != std::io::ErrorKind::WouldBlock
                     && error.kind() != std::io::ErrorKind::Interrupted
                 {
-                    return Err(error.into());
+                    return Ok((
+                        hops,
+                        Some(format!(
+                            "Router error queue failed: {error}; partial hops retained."
+                        )),
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
@@ -633,45 +497,95 @@ fn route(target: IpAddr) -> Result<(Vec<Hop>, Option<String>)> {
                 let needed = unsafe {
                     libc::CMSG_LEN(
                         (std::mem::size_of::<libc::sock_extended_err>()
-                            + std::mem::size_of::<libc::sockaddr_in>())
+                            + std::mem::size_of::<libc::sa_family_t>())
                             as _,
                     )
                 } as usize;
-                if header.cmsg_level == libc::IPPROTO_IP
-                    && header.cmsg_type == libc::IP_RECVERR
+                if header.cmsg_level
+                    == if v6 {
+                        libc::IPPROTO_IPV6
+                    } else {
+                        libc::IPPROTO_IP
+                    }
+                    && header.cmsg_type
+                        == if v6 {
+                            libc::IPV6_RECVERR
+                        } else {
+                            libc::IP_RECVERR
+                        }
                     && header.cmsg_len as usize >= needed
                 {
                     let ptr = unsafe { libc::CMSG_DATA(cmsg) };
                     let error =
                         unsafe { std::ptr::read_unaligned(ptr.cast::<libc::sock_extended_err>()) };
-                    let offender = unsafe {
-                        std::ptr::read_unaligned(
-                            ptr.add(std::mem::size_of::<libc::sock_extended_err>())
-                                .cast::<libc::sockaddr_in>(),
-                        )
+                    let offender_ptr =
+                        unsafe { ptr.add(std::mem::size_of::<libc::sock_extended_err>()) };
+                    let family = unsafe {
+                        std::ptr::read_unaligned(offender_ptr.cast::<libc::sa_family_t>())
                     };
-                    if error.ee_origin == 2 && offender.sin_family == libc::AF_INET as u16 {
-                        let address = Ipv4Addr::from(offender.sin_addr.s_addr.to_ne_bytes());
-                        hop.address = Some(address.to_string());
+                    let available = (header.cmsg_len as usize)
+                        .saturating_sub(unsafe {
+                            libc::CMSG_LEN(std::mem::size_of::<libc::sock_extended_err>() as _)
+                        } as usize);
+                    let address = if !v6
+                        && family == libc::AF_INET as libc::sa_family_t
+                        && available >= std::mem::size_of::<libc::sockaddr_in>()
+                    {
+                        let offender = unsafe {
+                            std::ptr::read_unaligned(offender_ptr.cast::<libc::sockaddr_in>())
+                        };
+                        Some(IpAddr::V4(Ipv4Addr::from(
+                            offender.sin_addr.s_addr.to_ne_bytes(),
+                        )))
+                    } else if v6
+                        && family == libc::AF_INET6 as libc::sa_family_t
+                        && available >= std::mem::size_of::<libc::sockaddr_in6>()
+                    {
+                        let offender = unsafe {
+                            std::ptr::read_unaligned(offender_ptr.cast::<libc::sockaddr_in6>())
+                        };
+                        Some(IpAddr::V6(Ipv6Addr::from(offender.sin6_addr.s6_addr)))
+                    } else {
+                        None
+                    };
+                    if error.ee_origin == if v6 { 3 } else { 2 } {
                         hop.icmp_type = Some(error.ee_type);
                         hop.icmp_code = Some(error.ee_code);
                         hop.ms = Some(start.elapsed().as_secs_f64() * 1000.0);
-                        hop.status = match (error.ee_type, error.ee_code) {
-                            (11, 0) => "time exceeded".into(),
-                            (3, 3) if address == target => "destination reached".into(),
-                            (3, code) => format!("unreachable (ICMP code {code})"),
-                            (kind, code) => format!("ICMP type {kind}, code {code}"),
+                        hop.address = address.map(|address| address.to_string());
+                        hop.status = match (v6, error.ee_type, error.ee_code) {
+                            (false, 11, 0) | (true, 3, 0) => "time exceeded".into(),
+                            (false, 3, 3) | (true, 1, 4) if address == Some(target) => {
+                                "destination reached".into()
+                            }
+                            (false, 3, code) | (true, 1, code) => format!(
+                                "unreachable (ICMP{} code {code})",
+                                if v6 { "v6" } else { "" }
+                            ),
+                            (_, kind, code) => format!(
+                                "ICMP{} type {kind}, code {code}",
+                                if v6 { "v6" } else { "" }
+                            ),
                         };
-                    } else {
+                    } else if error.ee_origin == 1 {
                         hop.status = format!(
                             "Local route error: {}",
+                            std::io::Error::from_raw_os_error(error.ee_errno as i32)
+                        );
+                    } else {
+                        hop.status = format!(
+                            "Error-queue origin {}: {}",
+                            error.ee_origin,
                             std::io::Error::from_raw_os_error(error.ee_errno as i32)
                         );
                     }
                 }
                 cmsg = unsafe { libc::CMSG_NXTHDR(&message, cmsg) };
             }
-            if hop.address.is_some() || hop.status.starts_with("Local") {
+            if hop.icmp_type.is_some()
+                || hop.status.starts_with("Local")
+                || hop.status.starts_with("Error-queue")
+            {
                 break;
             }
         }
@@ -690,15 +604,7 @@ mod tests {
     #[test]
     fn validates_domains_and_blocks_special_destinations() {
         assert_eq!(domain("https://Google.com/").unwrap(), "google.com");
-        for value in [
-            "localhost",
-            "127.0.0.1",
-            "google.com/x",
-            "google.com:443",
-            "a..com",
-            "-a.com",
-            "x.com\r\nHost: bad",
-        ] {
+        for value in ["localhost", "a..com", "-a.com", "x.com\r\nHost: bad"] {
             assert!(domain(value).is_err(), "{value}");
         }
         for ip in [
@@ -721,11 +627,11 @@ mod tests {
         }
     }
     #[test]
-    fn describes_redirect_without_claiming_to_follow_it() {
+    fn describes_redirect_without_claiming_it_was_followed() {
         assert!(
             response_summary(b"HTTP/1.1 301 Moved\r\nLocation: https://www.google.com/\r\n\r\n")
                 .unwrap()
-                .contains("not followed")
+                .contains("redirect to https://www.google.com/")
         );
         assert!(response_summary(b"garbage\r\n\r\n").is_err());
         assert!(response_summary(b"HTTP/1.1 103 Early Hints\r\n\r\n").is_err());
@@ -771,16 +677,84 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn rejects_ambiguous_headers_and_enforces_aggregate_header_cap() {
+        for data in [
+            "HTTP/1.1 302 Found\r\nLocation: /a\r\nlocation: /b\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: +1\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551616\r\n\r\n",
+            "HTTP/1.1 2000 Invalid\r\n\r\n",
+            "HTTP/1.1 200 Invalid\0\r\n\r\n",
+        ] {
+            assert!(
+                response_headers(&mut data.as_bytes(), Vec::new())
+                    .await
+                    .is_err(),
+                "{data}"
+            );
+        }
+        let valid = format!("HTTP/1.1 200 OK\r\nX-Long: {}\r\n\r\n", "a".repeat(16355));
+        assert_eq!(valid.len(), 16384);
+        assert_eq!(
+            response_headers(&mut valid.as_bytes(), Vec::new())
+                .await
+                .unwrap()
+                .header_bytes,
+            16384
+        );
+        let oversized = format!(
+            "HTTP/1.1 103 Early\r\nX-Long: {}\r\n\r\nHTTP/1.1 200 OK\r\n\r\n",
+            "a".repeat(16355)
+        );
+        assert!(
+            response_headers(&mut oversized.as_bytes(), Vec::new())
+                .await
+                .is_err()
+        );
+        let mut bytes = &b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"[..];
+        let headers = response_headers(&mut bytes, Vec::new()).await.unwrap();
+        assert_eq!(bytes, b"abc");
+        assert!(headers.body_prefix.is_empty());
+        assert_eq!(headers.content_length, Some(3));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "run in an isolated Linux network namespace with UDP port 33434 unused"]
     fn route_receives_real_destination_icmp_errors() {
-        let (hops, note) = route("127.0.0.1".parse().unwrap()).unwrap();
+        let (hops, note) = route_until(
+            "127.0.0.1".parse().unwrap(),
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap();
         assert!(note.is_none());
         assert_eq!(hops.len(), 1);
         assert_eq!(hops[0].address.as_deref(), Some("127.0.0.1"));
         assert_eq!(hops[0].status, "destination reached");
         assert_eq!(hops[0].icmp_type, Some(3));
         assert_eq!(hops[0].icmp_code, Some(3));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run in an isolated Linux network namespace with IPv6 loopback and UDP port 33434 unused"]
+    fn route_receives_real_ipv6_destination_icmp_errors() {
+        let (hops, note) = route_until(
+            "::1".parse().unwrap(),
+            Instant::now() + Duration::from_secs(2),
+        )
+        .unwrap();
+        assert!(note.is_none(), "{note:?}");
+        assert_eq!(hops.len(), 1);
+        assert_eq!(hops[0].address.as_deref(), Some("::1"));
+        assert_eq!(hops[0].status, "destination reached");
+        assert_eq!((hops[0].icmp_type, hops[0].icmp_code), (Some(1), Some(4)));
+        let started = Instant::now();
+        let (hops, note) = route_until("::1".parse().unwrap(), Instant::now()).unwrap();
+        assert!(hops.is_empty());
+        assert!(note.unwrap().contains("deadline"));
+        assert!(started.elapsed() < Duration::from_millis(100));
     }
 }

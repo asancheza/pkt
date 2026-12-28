@@ -99,13 +99,63 @@ fn diagnostics_only_starts_without_capture_privileges_and_has_no_packets() {
 }
 
 #[test]
-fn rejects_non_public_hostname_input_before_probing() {
+fn rejects_unsupported_url_scheme_before_probing() {
     let output = Command::new(env!("CARGO_BIN_EXE_pkt"))
-        .args(["--trace", "https://google.com/private"])
+        .args(["--trace", "http://example.com/private"])
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("without a path"));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .to_lowercase()
+            .contains("https")
+    );
+}
+
+#[test]
+fn full_https_url_can_prefill_without_sending_probes() {
+    let mut app = App::start(&[
+        "--trace",
+        "https://example.com/path?query=value",
+        "--method",
+        "GET",
+        "--redirects",
+        "2",
+    ]);
+    assert_eq!(app.snapshot()["status"], "diagnostics");
+    app.shutdown();
+}
+
+#[test]
+fn private_policy_grants_reject_public_and_loopback_cidrs() {
+    for cidr in ["0.0.0.0/0", "127.0.0.0/8", "::/0", "169.254.0.0/16"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_pkt"))
+            .args(["--web", "--allow-private", cidr])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "Unexpectedly accepted {cidr}");
+    }
+}
+
+#[test]
+fn recording_limits_are_validated_before_opening_a_capture_socket() {
+    let output = Command::new(env!("CARGO_BIN_EXE_pkt"))
+        .args([
+            "--interface",
+            "lo",
+            "--record-dir",
+            "unused-recording-fixture",
+            "--snaplen",
+            "65535",
+            "--record-bytes",
+            "65536",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Recording file limit must fit snaplen")
+    );
 }
 
 #[test]
@@ -201,5 +251,79 @@ fn live_cli_drops_privileges_and_excludes_dashboard_loopback_traffic() {
     );
     assert!(status.lines().any(|line| line == "NoNewPrivs:\t1"));
     assert!(!status.lines().any(|line| line.starts_with("Uid:\t0")));
+    app.shutdown();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "bounded loopback load; requires NET_RAW/SETUID/SETGID/KILL in an isolated Linux namespace"]
+fn bounded_loopback_load_reports_observed_capture_and_kernel_drops() {
+    let mut app = App::start(&["--interface", "lo"]);
+    let receiver = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    receiver
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let destination = receiver.local_addr().unwrap();
+    let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let reader = thread::spawn(move || {
+        let mut bytes = [0u8; 256];
+        let mut received = 0;
+        while received < 1000 {
+            match receiver.recv_from(&mut bytes) {
+                Ok(_) => received += 1,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    break;
+                }
+                Err(error) => panic!("Loopback receiver failed: {error}"),
+            }
+        }
+        received
+    });
+    let start = Instant::now();
+    for index in 0..1000u32 {
+        sender.send_to(&[0x50; 128], destination).unwrap();
+        if index % 20 == 19 {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+    let send_seconds = start.elapsed().as_secs_f64();
+    let received = reader.join().unwrap();
+    thread::sleep(Duration::from_millis(1200));
+    let snapshot = app.snapshot();
+    let captured = snapshot["total"].as_u64().unwrap();
+    assert!(
+        captured > 0,
+        "No loopback packets reached the capture engine"
+    );
+    assert!(
+        snapshot["packets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|packet| {
+                packet["destination"] == destination.to_string()
+                    && packet["timestamp_source"] == "kernel"
+                    && packet["timestamp_ns"].is_string()
+            })
+    );
+    eprintln!(
+        "PKT_LOOPBACK_LOAD {}",
+        serde_json::json!({
+            "scope": "bounded Linux loopback UDP load; ingress/egress duplicates may be captured; not external-network throughput",
+            "sent_datagrams": 1000,
+            "received_datagrams": received,
+            "payload_bytes_per_datagram": 128,
+            "send_wall_seconds": send_seconds,
+            "captured_total": captured,
+            "retained": snapshot["retained"],
+            "kernel_dropped": snapshot["kernel_dropped"],
+            "caveat": "Application delivery, kernel capture drops, and retained-window eviction are distinct. Captured copies are not unique datagrams.",
+        })
+    );
     app.shutdown();
 }

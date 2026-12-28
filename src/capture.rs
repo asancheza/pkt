@@ -38,7 +38,9 @@ pub fn interfaces() -> Result<Vec<String>> {
 pub enum Input {
     #[cfg(target_os = "linux")]
     Live(Live),
+    #[allow(dead_code)] // Original classic-reader wrapper remains available.
     Pcap(Pcap),
+    File(crate::capture_file::CaptureFile),
 }
 
 impl Input {
@@ -62,23 +64,64 @@ impl Input {
         stop: Arc<AtomicBool>,
         web_endpoint: Option<String>,
     ) -> Result<()> {
-        match self {
+        self.run_recorded(store, stop, web_endpoint, None)
+    }
+
+    pub fn run_recorded(
+        self,
+        store: Shared,
+        stop: Arc<AtomicBool>,
+        web_endpoint: Option<String>,
+        mut recorder: Option<crate::pcap::Recorder>,
+    ) -> Result<()> {
+        #[cfg(not(target_os = "linux"))]
+        let _ = &web_endpoint;
+        let result = match self {
             #[cfg(target_os = "linux")]
-            Self::Live(live) => live.run(store, stop, web_endpoint.as_deref()),
-            Self::Pcap(mut pcap) => {
-                let _ = web_endpoint;
-                while !stop.load(Ordering::Relaxed) {
-                    let Some((bytes, length, timestamp)) = pcap.next()? else {
-                        break;
-                    };
-                    let packet = decode(&bytes, length, timestamp, pcap.linktype);
-                    store.lock().unwrap().push(packet);
-                }
-                store.lock().unwrap().status = "offline".into();
-                Ok(())
+            Self::Live(live) => {
+                live.run_recorded(store, stop, web_endpoint.as_deref(), &mut recorder)
             }
+            Self::Pcap(mut pcap) => read_packets(store, stop, &mut recorder, || pcap.next_packet()),
+            Self::File(mut file) => read_packets(store, stop, &mut recorder, || file.next_packet()),
+        };
+        let finished = recorder.map(|recorder| recorder.finish()).transpose();
+        match (result, finished) {
+            (Err(error), Err(recording)) => {
+                bail!("{error:#}; recording finalization also failed: {recording:#}")
+            }
+            (Err(error), _) => Err(error),
+            (_, Err(error)) => Err(error).context("Cannot finalize capture recording"),
+            _ => Ok(()),
         }
     }
+}
+
+fn read_packets(
+    store: Shared,
+    stop: Arc<AtomicBool>,
+    recorder: &mut Option<crate::pcap::Recorder>,
+    mut next: impl FnMut() -> Result<Option<crate::packet::Packet>>,
+) -> Result<()> {
+    while !stop.load(Ordering::Relaxed) {
+        let Some(packet) = next()? else { break };
+        accept_packet(packet, &store, recorder)?;
+    }
+    store.lock().unwrap().status = "offline".into();
+    Ok(())
+}
+
+fn accept_packet(
+    packet: crate::packet::Packet,
+    store: &Shared,
+    recorder: &mut Option<crate::pcap::Recorder>,
+) -> Result<()> {
+    if let Some(recorder) = recorder {
+        recorder
+            .write_record(&crate::capture_file::record(&packet))
+            .context("Cannot record captured packet")?;
+    }
+    store.lock().unwrap().push(packet);
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -113,6 +156,20 @@ impl Live {
             );
         }
         let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+        let enabled: libc::c_int = 1;
+        if unsafe {
+            libc::setsockopt(
+                raw,
+                libc::SOL_SOCKET,
+                libc::SO_TIMESTAMPNS,
+                (&enabled as *const libc::c_int).cast(),
+                std::mem::size_of_val(&enabled) as libc::socklen_t,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error())
+                .context("Cannot enable kernel receive timestamps");
+        }
         let mut address: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
         address.sll_family = libc::AF_PACKET as u16;
         address.sll_protocol = 3u16.to_be();
@@ -130,7 +187,18 @@ impl Live {
         Ok(Self { fd, snaplen })
     }
 
+    #[cfg(test)]
     fn run(self, store: Shared, stop: Arc<AtomicBool>, web_endpoint: Option<&str>) -> Result<()> {
+        self.run_recorded(store, stop, web_endpoint, &mut None)
+    }
+
+    fn run_recorded(
+        self,
+        store: Shared,
+        stop: Arc<AtomicBool>,
+        web_endpoint: Option<&str>,
+        recorder: &mut Option<crate::pcap::Recorder>,
+    ) -> Result<()> {
         use std::os::fd::AsRawFd;
         let fd = self.fd.as_raw_fd();
         let mut buffer = vec![0u8; self.snaplen];
@@ -154,17 +222,20 @@ impl Live {
             }
             if ready > 0 {
                 let mut address: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
-                let mut size = std::mem::size_of_val(&address) as libc::socklen_t;
-                let length = unsafe {
-                    libc::recvfrom(
-                        fd,
-                        buffer.as_mut_ptr().cast(),
-                        buffer.len(),
-                        libc::MSG_TRUNC,
-                        (&mut address as *mut libc::sockaddr_ll).cast(),
-                        &mut size,
-                    )
+                let mut iov = libc::iovec {
+                    iov_base: buffer.as_mut_ptr().cast(),
+                    iov_len: buffer.len(),
                 };
+                // c_long storage preserves ancillary-header alignment on Linux.
+                let mut control = [0 as libc::c_long; 64];
+                let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+                message.msg_name = (&mut address as *mut libc::sockaddr_ll).cast();
+                message.msg_namelen = std::mem::size_of_val(&address) as libc::socklen_t;
+                message.msg_iov = &mut iov;
+                message.msg_iovlen = 1;
+                message.msg_control = control.as_mut_ptr().cast();
+                message.msg_controllen = std::mem::size_of_val(&control) as _;
+                let length = unsafe { libc::recvmsg(fd, &mut message, libc::MSG_TRUNC) };
                 if length < 0 {
                     let error = io::Error::last_os_error();
                     if matches!(
@@ -175,6 +246,7 @@ impl Live {
                     }
                     return Err(error).context("Packet receive failed");
                 }
+                let timestamp_ns = kernel_timestamp(&message)?;
                 let captured = (length as usize).min(buffer.len());
                 // Linux ARPHRD_ETHER and ARPHRD_LOOPBACK both provide Ethernet-style headers.
                 let linktype = match address.sll_hatype {
@@ -182,41 +254,94 @@ impl Live {
                     768 | 769 | 778 | 65534 => 101,
                     _ => 0,
                 };
-                let packet = decode(
+                let mut packet = decode(
                     &buffer[..captured],
                     length as u32,
-                    crate::store::now(),
+                    timestamp_ns as f64 / 1_000_000_000.0,
                     linktype,
                 );
+                packet.timestamp_ns = Some(timestamp_ns);
+                packet.timestamp_source = "kernel".into();
+                packet.capture_metadata = Some(crate::packet::CaptureMetadata {
+                    section: 0,
+                    interface_id: 0,
+                    name: None,
+                    snaplen: self.snaplen as u32,
+                    timestamp_resolution: crate::packet::CaptureResolution::Decimal(9),
+                    timestamp_ticks: Some(timestamp_ns),
+                    timestamp_offset_seconds: 0,
+                    timestamp_note: None,
+                });
                 // Exclude the dashboard's own HTTP traffic to prevent loopback feedback.
                 if web_endpoint.is_none_or(|endpoint| {
                     packet.source != endpoint && packet.destination != endpoint
                 }) {
-                    store.lock().unwrap().push(packet);
+                    accept_packet(packet, &store, recorder)?;
                 }
             }
             if last_stats.elapsed().as_secs() >= 1 {
-                let mut stats = [0u32; 2];
-                let mut size = std::mem::size_of_val(&stats) as libc::socklen_t;
-                if unsafe {
-                    libc::getsockopt(
-                        fd,
-                        libc::SOL_PACKET,
-                        libc::PACKET_STATISTICS,
-                        stats.as_mut_ptr().cast(),
-                        &mut size,
-                    )
-                } < 0
-                {
-                    return Err(io::Error::last_os_error())
-                        .context("Cannot read kernel drop statistics");
-                }
-                store.lock().unwrap().kernel_dropped += u64::from(stats[1]);
+                store.lock().unwrap().kernel_dropped += kernel_drops(fd)?;
                 last_stats = std::time::Instant::now();
             }
         }
+        store.lock().unwrap().kernel_dropped += kernel_drops(fd)?;
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn kernel_drops(fd: std::os::fd::RawFd) -> Result<u64> {
+    let mut stats = [0u32; 2];
+    let mut size = std::mem::size_of_val(&stats) as libc::socklen_t;
+    if unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_PACKET,
+            libc::PACKET_STATISTICS,
+            stats.as_mut_ptr().cast(),
+            &mut size,
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error()).context("Cannot read kernel drop statistics");
+    }
+    Ok(u64::from(stats[1]))
+}
+
+#[cfg(target_os = "linux")]
+fn kernel_timestamp(message: &libc::msghdr) -> Result<u64> {
+    if message.msg_flags & libc::MSG_CTRUNC != 0 {
+        bail!("Kernel receive timestamp ancillary data was truncated");
+    }
+    // The msghdr and ancillary buffer were initialized by recvmsg and remain alive here.
+    unsafe {
+        let mut header = libc::CMSG_FIRSTHDR(message);
+        while !header.is_null() {
+            if (*header).cmsg_level == libc::SOL_SOCKET
+                && (*header).cmsg_type == libc::SCM_TIMESTAMPNS
+            {
+                if (*header).cmsg_len
+                    < libc::CMSG_LEN(std::mem::size_of::<libc::timespec>() as u32) as _
+                {
+                    bail!("Invalid kernel receive timestamp ancillary length");
+                }
+                let time = libc::CMSG_DATA(header)
+                    .cast::<libc::timespec>()
+                    .read_unaligned();
+                let seconds = u64::try_from(time.tv_sec).context("Negative kernel timestamp")?;
+                let nanos = u64::try_from(time.tv_nsec).context("Negative kernel nanoseconds")?;
+                if nanos >= 1_000_000_000 {
+                    bail!("Invalid kernel receive timestamp nanoseconds");
+                }
+                return seconds
+                    .checked_mul(1_000_000_000)
+                    .and_then(|seconds| seconds.checked_add(nanos))
+                    .context("Kernel timestamp exceeds epoch nanosecond range");
+            }
+            header = libc::CMSG_NXTHDR(message, header);
+        }
+    }
+    bail!("Kernel receive timestamp missing; refusing a processing-time substitute")
 }
 
 pub struct Pcap {
@@ -228,6 +353,7 @@ pub struct Pcap {
 }
 
 impl Pcap {
+    #[allow(dead_code)] // Preserve the original classic-reader constructor.
     pub fn open(path: &Path) -> Result<Self> {
         Self::from_file(
             File::open(path).with_context(|| format!("Cannot open {}", path.display()))?,
@@ -267,7 +393,8 @@ impl Pcap {
         })
     }
 
-    fn next(&mut self) -> Result<Option<(Vec<u8>, u32, f64)>> {
+    /// Read one recorded packet, preserving its original bytes and exact epoch nanoseconds.
+    pub fn next_packet(&mut self) -> Result<Option<crate::packet::Packet>> {
         let mut header = [0u8; 16];
         loop {
             match self.file.read(&mut header[..1]) {
@@ -290,11 +417,17 @@ impl Pcap {
         self.file
             .read_exact(&mut data)
             .context("Truncated PCAP packet")?;
-        Ok(Some((
-            data,
+        let timestamp_ns = u64::from(seconds) * 1_000_000_000
+            + u64::from(fraction) * if self.nanos { 1 } else { 1000 };
+        let mut packet = decode(
+            &data,
             original,
             f64::from(seconds) + f64::from(fraction) / f64::from(divisor),
-        )))
+            self.linktype,
+        );
+        packet.timestamp_ns = Some(timestamp_ns);
+        packet.timestamp_source = "pcap".into();
+        Ok(Some(packet))
     }
 }
 
@@ -381,11 +514,12 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let worker_state = state.clone();
         let worker_stop = stop.clone();
-        let worker = std::thread::spawn(move || live.run(worker_state, worker_stop, None));
         let receiver = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let destination = receiver.local_addr().unwrap();
         let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         sender.send_to(b"pkt", destination).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let worker = std::thread::spawn(move || live.run(worker_state, worker_stop, None));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         let mut found = false;
         while std::time::Instant::now() < deadline {
@@ -399,6 +533,9 @@ mod tests {
                     p.protocol == "UDP"
                         && p.destination == destination.to_string()
                         && p.hex.contains("pkt")
+                        && p.timestamp_source == "kernel"
+                        && p.timestamp_ns.is_some()
+                        && p.ingested_at - p.timestamp >= 0.08
                 });
             if found {
                 break;
@@ -470,25 +607,71 @@ mod tests {
                 }
                 bytes.extend_from_slice(&[1, 2, 3]);
                 let mut pcap = Pcap::from_file(fixture(&bytes)).unwrap();
-                let (data, original, timestamp) = pcap.next().unwrap().unwrap();
-                assert_eq!(data, [1, 2, 3]);
-                assert_eq!(original, 80);
-                assert_eq!(timestamp, 42.5);
-                assert!(pcap.next().unwrap().is_none());
+                let packet = pcap.next_packet().unwrap().unwrap();
+                assert_eq!(packet.raw, [1, 2, 3]);
+                assert_eq!(packet.length, 80);
+                assert_eq!(packet.timestamp, 42.5);
+                assert_eq!(packet.timestamp_ns, Some(42_500_000_000));
+                assert_eq!(packet.timestamp_source, "pcap");
+                assert_eq!(packet.linktype, 1);
+                assert!(pcap.next_packet().unwrap().is_none());
             }
         }
+    }
+
+    #[test]
+    fn preserves_nanoseconds_without_roundtripping_through_float() {
+        let mut bytes = header(true, true);
+        for n in [1_700_000_000u32, 123_456_789, 0, 0] {
+            bytes.extend_from_slice(&n.to_le_bytes());
+        }
+        let packet = Pcap::from_file(fixture(&bytes))
+            .unwrap()
+            .next_packet()
+            .unwrap()
+            .unwrap();
+        assert_eq!(packet.timestamp_ns, Some(1_700_000_000_123_456_789));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn refuses_missing_or_truncated_kernel_timestamp() {
+        let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+        assert!(
+            kernel_timestamp(&message)
+                .unwrap_err()
+                .to_string()
+                .contains("missing")
+        );
+        message.msg_flags = libc::MSG_CTRUNC;
+        assert!(
+            kernel_timestamp(&message)
+                .unwrap_err()
+                .to_string()
+                .contains("truncated")
+        );
     }
 
     #[test]
     fn rejects_partial_records_and_oversized_allocations() {
         let mut bytes = header(true, false);
         bytes.push(1);
-        assert!(Pcap::from_file(fixture(&bytes)).unwrap().next().is_err());
+        assert!(
+            Pcap::from_file(fixture(&bytes))
+                .unwrap()
+                .next_packet()
+                .is_err()
+        );
         bytes = header(true, false);
         for n in [0u32, 0, u32::MAX, u32::MAX] {
             bytes.extend_from_slice(&n.to_le_bytes());
         }
-        assert!(Pcap::from_file(fixture(&bytes)).unwrap().next().is_err());
+        assert!(
+            Pcap::from_file(fixture(&bytes))
+                .unwrap()
+                .next_packet()
+                .is_err()
+        );
         assert!(Pcap::from_file(fixture(&[0; 24])).is_err());
     }
 }

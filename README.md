@@ -7,13 +7,13 @@ against `libpcap`, or depend on Wireshark.
 ## Build and run on Linux
 
 Static Linux binaries for amd64 and arm64 are available in
-[Releases](https://github.com/asancheza/pkt/releases/tag/v0.3.0).
+[Releases](https://github.com/asancheza/pkt/releases/tag/v0.4.0).
 The installer downloads over HTTPS, verifies SHA256SUMS, and installs into
 `~/.local/bin`, without sudo or capture permissions:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/asancheza/pkt/v0.3.0/install.sh -o install-pkt.sh
+  https://raw.githubusercontent.com/asancheza/pkt/v0.4.0/install.sh -o install-pkt.sh
 # Review the script before running it.
 sh install-pkt.sh
 pkt --trace google.com --web
@@ -94,7 +94,7 @@ view shows up to 400 matching rows and searches its last 2000 received packets;
 the TUI searches the last 2000 packets retained by the engine. A warning appears
 if the browser falls behind that window.
 
-## Investigate a domain
+## Investigate an HTTPS request
 
 ```sh
 # DNS -> TCP -> verified TLS -> HEAD /; JSON report on stdout
@@ -105,21 +105,34 @@ pkt --trace google.com --web
 
 # Capture and active diagnostics from the Investigate domain tab
 pkt -i eth0 --web
+
+# Preserve path/query, explicitly follow up to two validated redirects
+pkt --trace 'https://example.com/path?query=value' --redirects 2
+
+# Bounded GET, not a browser page load
+pkt --trace https://example.com/ --method GET --body-limit 65536
+
+# Explicit startup-only private-network permission (use only networks you own)
+pkt --web --allow-private 10.20.0.0/16
 ```
 
 The timeline shows DNS, TCP connection, TLS with certificate and hostname
-verification, first byte, and HTTP response. Route tracing uses IPv4 UDP probes
-with increasing TTL and the Linux ICMP error queue: up to 24 hops, one probe
+verification, first byte, and HTTP response. Route tracing uses IPv4/IPv6 UDP probes
+with increasing TTL/hop limits and the Linux ICMP error queue: up to 24 hops, one probe
 per hop, and a 500 ms timeout. It does not need to run traceroute. Unanswered
 hops do not prove a failure. It uses the system route rather than forcing the
-capture interface. IPv6 supports HTTPS, but not hop tracing.
+capture interface. IPv6 uses Linux hop-limit probes and the IPv6 error queue.
 
-Only hostnames resolving to public addresses can be investigated. A validated
-address is pinned to avoid a second lookup during connection.
+By default, only public destinations can be investigated. Optional `--allow-private`
+CIDRs are fixed at startup; neither the web API nor a redirect can broaden them.
+Each resolved destination is revalidated and pinned before connecting, including
+every redirect and fallback address.
 Each request triggers DNS, HTTPS, and network probes; this is not passive capture.
-Redirects are displayed without being followed; the tool does not load resources
-or decrypt captured traffic. HTTP timing includes time to first byte. History
-keeps eight reports only in browser memory; reports can be exported as JSON.
+HEAD is the default; bounded GET and up to five redirects are explicit options.
+The tool does not load resources or decrypt captured traffic. HTTP timing includes
+time to first byte. History keeps eight reports in browser memory. With an explicit
+startup `--archive-dir`, reports can also be saved, reopened and compared locally;
+otherwise no report archive is written.
 
 Each investigation phase has an **expandable inspector**: resolved addresses
 and DNS policy, TCP endpoint/port, SNI, TLS version and cipher suite,
@@ -127,23 +140,31 @@ ALPN, and certificate details (subject, issuer, validity, SAN, and serial number
 HTTP includes the outgoing request, final headers, bytes, and informational responses.
 Cookies, authorization values, CSP nonces, and headers containing token/api-key/secret
 are redacted before being sent to the browser or exported; review the other fields
-before sharing. DNS TTLs and CNAME chains are not fabricated: the system resolver
-does not expose them. On Linux, each hop lets you inspect the received ICMP type
+before sharing. DNS TTL/CNAME observations are separately sourced and bounded;
+the system resolver itself does not expose them. A supplemental DNS observation is
+not proof that the system lookup used that same answer. On Linux, each hop lets you inspect the received ICMP type
 and code, without replacing missing responses with fictitious data.
 
-Connections groups TCP/UDP traffic bidirectionally by endpoint, shows bytes,
-packet counts, time ranges, and observed flags, and lets you open its packets.
-Everything refers to the **2000 retained packets**, not a complete TCP session.
-A reused 5-tuple may appear in the same group. Retransmissions are not inferred,
-and stream reconstruction is not claimed. The domain correlation button filters
-observed IPs: it does not prove that every packet belongs to that request,
-especially with shared IPs.
+Connections maintains an independently bounded session table, including typed TCP
+sequence/ACK/flag evidence and cumulative counters after individual packets leave
+the **2000-packet retained window**. Session eviction, missing packet IDs, partial
+handshakes and bounded sequence history are disclosed. Possible retransmission or
+out-of-order evidence is not proof of network loss. Stream reconstruction is not claimed.
+Request correlation matches only the actual HTTPS connection attempts' bidirectional
+socket pairs and capture-time intervals, never all traffic to resolved CDN addresses.
+It discloses missing evidence, kernel drops and capture/probe route differences.
+System DNS is not attributed to an exact captured wire transaction.
 
 ## Open an existing capture
 
 The PCAP reader is also implemented from scratch. It accepts classic PCAP 2.4,
 both byte orders, and microsecond/nanosecond timestamps, with Ethernet, raw IP,
-or Linux cooked v1/v2. **PCAPNG is not supported**.
+or Linux cooked v1/v2. Bounded PCAPNG input preserves interface/link metadata and
+timestamp resolution. Timestamp-less simple blocks remain explicitly timestamp-less.
+The workspace importer rejects records larger than 65,535 captured bytes rather
+than silently truncating them. Supplemental Name Resolution and Interface
+Statistics blocks are bounded-validated but not rendered; other unsupported
+PCAPNG block types fail explicitly.
 
 ```sh
 ./target/release/pkt --read captura.pcap --tui --web
@@ -153,6 +174,39 @@ No capture permissions are required. On macOS, you can build and use this
 offline mode, but **live capture is Linux-only**. The file is ingested
 without replaying its original timing and remains available until you quit.
 The interface labels it as an offline file, not live traffic.
+
+The web **PCAP** button exports exact server-retained bytes, not reconstructed
+browser hex. Its scope is the whole retained engine window, independent of browser
+filters; mixed link types or missing timestamps cannot be represented by the
+classic writer and produce an explicit error. Capture timestamps retain their
+source and exact epoch nanoseconds, separate from ingestion/activity timestamps.
+Original sub-nanosecond ticks remain available as metadata; floating display
+seconds are approximate, and classic export refuses rounding. PCAP export is
+bounded to 128 MiB and also rejects differing snaplens or unlimited snaplen zero.
+
+Recording is opt-in and bounded:
+
+```sh
+pkt -i eth0 --web --record-dir ./captures --record-bytes 16777216 --record-files 4
+pkt --web --archive-dir ./reports
+```
+
+Rotation deletes only files created by its own recording session, never unrelated
+captures or files from earlier sessions/crashes; limits are **per session**, not
+a global disk quota. Archive paths and recording limits are startup-only. Saved reports are
+schema/size/ID validated, redacted and owner-only; review all exported data before
+sharing. Imported JSON is validated rather than trusted as live capture evidence.
+Archives default to 100 reports, 2 MiB per report and 64 MiB total; full archives
+and duplicate IDs fail explicitly rather than overwriting evidence. Configured
+directories must be owner-only; parents must already exist and path components
+must not be symbolic links. CLI and browser report JSON exports use the same
+in-memory sanitizer even when disk persistence is disabled.
+Repeated phase names from redirects and address fallback are preserved in order.
+Comparisons identify each occurrence by name, one-based occurrence and zero-based
+report stage index. Phase deltas are emitted only for matching ordered phase,
+redirect URL/method and connection-attempt layouts; changed or ambiguous layouts
+are flagged and displayed as separate before/after evidence without phase deltas.
+Source ports and observation clocks do not define layout equivalence.
 
 ## Scope and privacy
 
@@ -194,10 +248,30 @@ networks and devices you are authorized to monitor.
 cargo fmt --check
 cargo test
 cargo clippy --all-targets -- -D warnings
+# Linux automation without a hosted workflow
+sh scripts/validate-linux.sh
+# Reproducible, bounded synthetic decode + store measurements
+cargo run --release --example benchmark -- 100000
 ```
 
 Tests use synthetic packets and temporary files; they do not require root
-or read real traffic.
+or read real traffic by default. The deterministic malformed corpus exercises
+decoder truncation and bounded capture readers. The release benchmark emits JSON
+with packet throughput, user/system CPU and peak RSS. It measures synthetic
+decode/store work, **not kernel capture speed or live drop rates**.
+
+In an isolated Linux network namespace/container, `PKT_TEST_LIVE=1 sh
+scripts/validate-linux.sh` additionally runs ignored capture checks and a bounded
+1000-datagram loopback load. Root test launch needs `NET_RAW`, `SETUID`, `SETGID`
+and `KILL`; no external/public load is generated. Results distinguish application
+delivery, duplicate loopback copies, kernel drops and retained-window eviction.
+Do not compare architectures/build profiles as if they were equivalent.
+
+The optional `node tests/workspace.cjs` browser check requires an existing
+Playwright installation and browser (`PKT_CHROME` selects a Chrome executable).
+Build the debug binary first, or set `PKT_BINARY`. It uses a temporary offline
+capture, real local export/archive APIs and an explicitly mocked investigation;
+it sends no public probes and does not manufacture screenshot evidence.
 
 ## Project website / GitHub Pages
 

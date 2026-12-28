@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-version=v0.3.0
+version=v0.4.0
 prefix="${HOME:?HOME must be set}/.local/bin"
 if [ "$#" -ne 0 ]; then
     if [ "$#" -ne 2 ] || [ "$1" != "--prefix" ]; then

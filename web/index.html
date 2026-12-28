@@ -18,11 +18,11 @@ body{padding-left:200px}header{height:62px;padding:0 25px;background:#101014}.lo
 <style>
 .technical-fields{display:grid;grid-template-columns:minmax(105px,.45fr) minmax(0,1fr);gap:10px 14px;margin:17px 0 4px;font-size:11px;line-height:1.8}.technical-fields dt{color:var(--muted);overflow-wrap:anywhere}.technical-fields dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto;font-family:var(--mono)}details.stage summary{cursor:pointer;list-style:none;align-items:flex-start}details.stage summary::-webkit-details-marker{display:none}details.stage summary::before{content:'›';color:var(--green);font-size:17px;line-height:1}details.stage[open] summary::before{content:'⌄'}.stage-title{flex:1;min-width:0}.stage-subtitle{display:block;color:var(--muted);font:11px/1.8 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin-top:8px;overflow-wrap:anywhere}.stage-time{white-space:nowrap}.trace-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:17px}.trace-card-heading h3{margin:0}.trace-card-heading button,.hop-inspect{padding:5px 8px;font-size:10px}.probe-details{margin:15px 0;color:var(--muted);font-size:11px}.probe-details summary{cursor:pointer}.hop-evidence td{white-space:normal;background:#17151e}.route-table .hop-action{overflow:visible}.hop-inspect{margin-left:7px}.route-table .technical-fields{margin:7px 0}@media(max-width:760px){.technical-fields{grid-template-columns:1fr;gap:4px}.technical-fields dd{margin-bottom:10px}.technical-fields dt{font-weight:550}}
 </style>
-<style>.route-scroll{overflow:auto;max-width:100%}.route-scroll .route-table{min-width:420px}</style>
+<style>.route-scroll{overflow:auto;max-width:100%}.route-scroll .route-table{min-width:420px}select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:8px}select:focus-visible{outline:2px solid var(--green);outline-offset:3px}.trace-form{flex-wrap:wrap;align-items:center}.trace-form>input{flex-basis:260px}.trace-form label{white-space:nowrap}#saved-reports>span{display:flex;gap:4px;max-width:100%}#saved-reports button{overflow-wrap:anywhere;white-space:normal}#session-details{max-height:360px;overflow:auto}#comparison{max-width:100%;overflow:auto}</style>
 </head>
 <body>
 <nav class="sidebar" aria-label="Workspace">
- <div class="side-brand"><span style="color:#bbabf1">⌁</span> pkt <span class="tiny">0.3</span></div>
+ <div class="side-brand"><span style="color:#bbabf1">⌁</span> pkt <span class="tiny">0.4</span></div>
  <div class="side-label">LOCAL WORKSPACE</div>
  <button data-view="packets" aria-current="page">▤ &nbsp; Packets</button>
  <button data-view="flows">⇄ &nbsp; Connections</button>
@@ -40,7 +40,7 @@ body{padding-left:200px}header{height:62px;padding:0 25px;background:#101014}.lo
  <section class="title-row">
   <div><h1 id="page-title">Packets</h1><p id="page-subtitle">A little context for every connection.</p></div>
   <div class="spacer"></div>
-  <div class="actions"><button id="export" title="Export displayed packets, including retained bytes">↓ Export JSON</button><button id="pause" class="primary" aria-pressed="false">Ⅱ Pause view</button></div>
+  <div class="actions"><button id="export-pcap" title="Export exact server-retained capture bytes; not browser hex">↓ PCAP</button><button id="export" title="Export displayed packets, including retained bytes">↓ JSON</button><button id="pause" class="primary" aria-pressed="false">Ⅱ Pause view</button></div>
  </section>
  <div id="notice" class="notice" role="status" aria-live="polite"></div>
  <section class="cards" aria-label="Capture statistics">
@@ -50,15 +50,18 @@ body{padding-left:200px}header{height:62px;padding:0 25px;background:#101014}.lo
   <div class="card"><div class="eyebrow">CAPTURE SOURCE</div><div class="metric source" id="source">—</div><div class="card-bottom"><span id="drops">0</span> kernel drops · non-promiscuous</div></div>
  </section>
  <section id="trace-view" hidden>
-  <form class="trace-form" id="trace-form"><input id="domain" aria-label="Public domain to investigate" placeholder="google.com" required maxlength="261" autocomplete="off" spellcheck="false"><button class="primary" id="run-trace">Investigate domain →</button></form>
-  <p class="hint">Active network requests: system DNS, verified HTTPS HEAD /, and IPv4 UDP router-hop probes on Linux. Public domains only. A single request, not a browser page load. Redirects are shown, not followed.</p>
+  <form class="trace-form" id="trace-form"><input id="domain" aria-label="HTTPS URL or domain to investigate" placeholder="https://example.com/path?query=value" required maxlength="2048" autocomplete="off" spellcheck="false"><select id="request-method" aria-label="HTTP method"><option>HEAD</option><option>GET</option></select><label class="hint">Redirects <input id="redirect-limit" aria-label="Maximum redirects" type="number" min="0" max="5" value="0" style="width:55px"></label><button class="primary" id="run-trace">Investigate →</button></form>
+  <p class="hint" id="policy-note">Explicit DNS, verified HTTPS and Linux router probes. Public-only by default; private CIDRs can only be granted at startup. Bounded GET is not a browser page load. No TLS decryption. Capture and probe routes may differ.</p>
+  <div class="history"><button id="import-report">Import report JSON</button><input id="report-file" type="file" accept=".json,application/json" hidden><button id="refresh-saved">Refresh saved reports</button><span id="archive-status" class="hint" role="status"></span></div>
+  <div id="saved-reports" class="history" aria-label="Saved investigations"></div>
+  <div id="comparison" class="trace-note" role="status"></div>
   <div class="history" id="trace-history" aria-label="Recent investigations"></div>
   <div id="trace-progress" class="hint" role="status" aria-live="polite"></div>
   <div id="trace-result" class="trace-report"></div>
  </section>
- <section id="flows-view" hidden><div class="view-heading"><h2>Connections</h2><span class="hint">Bidirectional groups · retained window only</span></div><p id="flows-status" class="capture-status">Loading connections…</p><div class="capture flow-scroll"><table class="flow-table" aria-label="Connections"><thead><tr><th>Protocol</th><th>First observed source</th><th>Peer</th><th>Packets</th><th>Bytes</th><th>Span</th><th>Evidence</th></tr></thead><tbody id="flows"></tbody></table></div><p class="hint">Select a connection to filter its retained packets. Flags are observations, not proof of a complete handshake or session. No retransmission inference.</p></section>
+ <section id="flows-view" hidden><div class="view-heading"><h2>Connections</h2><span class="hint">Independently bounded session evidence</span></div><p id="flows-status" class="capture-status">Loading connections…</p><div class="capture flow-scroll"><table class="flow-table" aria-label="Connections"><thead><tr><th>Protocol</th><th>First observed source</th><th>Peer</th><th>Packets</th><th>Bytes</th><th>Span</th><th>Evidence</th></tr></thead><tbody id="flows"></tbody></table></div><div id="session-details" class="trace-note"></div><p class="hint">Select a session to inspect its evidence and retained packets. Midstream capture, truncation and eviction limit conclusions. Possible retransmission is not proof of network loss; loopback copies are not deduplicated.</p></section>
  <div id="packets-view">
- <button id="clear-connection" class="clear-button" hidden>× Clear connection / domain filter</button>
+ <button id="clear-connection" class="clear-button" hidden>× Clear connection / request filter</button>
  <div class="filter-row"><span class="filter-icon" aria-hidden="true">⌕</span><input id="filter" aria-label="Display filter" placeholder="Filter by protocol, address, port, or info…" spellcheck="false" autocomplete="off"><span class="tiny hide-small">AND TERMS · NOT BPF</span><kbd>/</kbd></div>
  <div class="chips" id="chips" role="group" aria-label="Filter by protocol"></div>
  <section class="capture" aria-label="Packet capture">
@@ -77,8 +80,8 @@ body{padding-left:200px}header{height:62px;padding:0 25px;background:#101014}.lo
 'use strict';
 const $ = id => document.getElementById(id);
 let packets = [], frozen = [], cursor = 0, selected = null, paused = false, following = true;
-let protocol = 'ALL', stats = null, connected = false, skipped = 0, connectionError = '';
-let page='packets', connectionIds=null, domainAddresses=null, traceHistory=[];
+let protocol = 'ALL', stats = null, connected = false, skipped = 0, connectionError = '', selectionNote = '';
+let page='packets', connectionIds=null, traceHistory=[], archiveEnabled=false, recordingEnabled=false, comparisonIds=[];
 const maxPackets = 2000, number = n => new Intl.NumberFormat().format(n);
 function node(tag, text, className) {
  const item = document.createElement(tag); if (text !== undefined) item.textContent = text;
@@ -91,7 +94,7 @@ function setPause() {
 }
 function visible() {
  const words = $('filter').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
- return (paused ? frozen : packets).filter(p => (!connectionIds || connectionIds.has(p.id)) && (!domainAddresses || domainAddresses.some(ip=>[p.source,p.destination].some(s=>s===ip||s.startsWith(ip+':')||s.startsWith('['+ip+']:')))) && (protocol === 'ALL' || p.protocol === protocol) &&
+ return (paused ? frozen : packets).filter(p => (!connectionIds || connectionIds.has(p.id)) && (protocol === 'ALL' || p.protocol === protocol) &&
   words.every(word => `${p.source} ${p.destination} ${p.protocol} ${p.info}`.toLowerCase().includes(word)));
 }
 function updateInspector(packet) {
@@ -104,6 +107,8 @@ function updateInspector(packet) {
   const row = node('div', undefined, 'layer'); row.append(node('strong', name), node('span', value)); layers.append(row);
  }
  if (packet.info) { const row = node('div', undefined, 'layer'); row.append(node('strong', 'Summary'), node('span', packet.info)); layers.append(row); }
+ layers.append(technicalFields([['Timestamp source',packet.timestamp_source||'unavailable'],['Capture epoch ns',packet.timestamp_ns==null?'Exact nanoseconds unavailable; inspect original capture metadata':String(packet.timestamp_ns)],['Original capture metadata',packet.capture_metadata?JSON.stringify(packet.capture_metadata,null,2):'Not supplied'],['Ingested at',packet.ingested_at==null?'unavailable':new Date(packet.ingested_at*1000).toISOString()],['Socket pair',`${packet.source_socket||'unknown'} → ${packet.destination_socket||'unknown'}`],['TCP metadata',packet.tcp?JSON.stringify(packet.tcp,null,2):'Not TCP / unavailable']]));
+ for(const report of traceHistory.filter(report=>report.correlation?.packet_ids?.includes(packet.id))){const open=node('button',`Open matched investigation: ${report.domain}`);open.onclick=()=>{showView('traces');renderTrace(report);};layers.append(open);}
 }
 function render() {
  const list = visible(), shown = list.slice(-400);
@@ -112,7 +117,7 @@ function render() {
  const body = $('packets'), fragment = document.createDocumentFragment();
  for (const p of shown) {
   const row = node('tr'); row.setAttribute('aria-selected', String(p.id === selected)); row.tabIndex = 0;
-  const date = new Date(p.timestamp * 1000), time = date.toLocaleTimeString('en-GB', {hour12:false}) + '.' + String(date.getMilliseconds()).padStart(3, '0');
+  const date = new Date(p.timestamp * 1000), time = p.timestamp==null ? 'Unavailable' : !Number.isFinite(date.getTime()) ? 'Out of range' : date.toLocaleTimeString('en-GB', {hour12:false}) + '.' + String(date.getMilliseconds()).padStart(3, '0');
   for (const value of [p.id, time, p.source, p.destination]) { const cell = node('td', String(value)); cell.title = String(value); row.append(cell); }
   const proto = node('td'); proto.append(node('span', p.protocol, `proto ${p.protocol}`)); row.append(proto, node('td', p.length));
   const info = node('td', p.info); info.title = p.info; row.append(info);
@@ -133,10 +138,12 @@ function render() {
 function renderNotice() {
  const notes = [];
  if (connectionError) notes.push(connectionError);
+ if (selectionNote) notes.push(selectionNote);
  if (stats && stats.error) notes.push(stats.error);
  if (paused) notes.push(stats?.status==='capturing'?'Packet display paused. Live capture continues; resume to see the current retained window.':'Packet display paused. Other workspace views remain available.');
  if (stats && stats.status === 'offline') notes.push('Offline PCAP file. These are recorded packets, not live traffic. Activity measures file ingestion.');
  if (stats && stats.status === 'diagnostics') notes.push('Diagnostics-only mode: no packets are being captured. Start pkt -i <interface> --web to correlate investigations with captured traffic.');
+ if (recordingEnabled) notes.push('Sensitive raw-packet recording is enabled with startup bounds. Retention is per recording session; raw bytes are not redacted.');
  if (skipped) notes.push(`${number(skipped)} packets fell outside this browser’s polling window. Kernel drops are reported separately.`);
  $('notice').textContent = notes.join(' ');
 }
@@ -214,7 +221,7 @@ document.addEventListener('keydown', e => {
  }
 });
 async function init() {
- try { const r=await fetch('api/config',{cache:'no-store',signal:AbortSignal.timeout(6000)}); if (!r.ok) throw new Error(`HTTP ${r.status}`); const config=await r.json(); $('filter').value=config.filter; if(config.domain)$('domain').value=config.domain;if(config.domain||config.diagnostics)showView('traces'); }
+ try { const config=await api('api/config'); $('filter').value=config.filter; if(config.domain)$('domain').value=config.domain;if(config.method)$('request-method').value=config.method;if(config.redirects!=null)$('redirect-limit').value=config.redirects;recordingEnabled=!!config.recording;archiveEnabled=!!config.archive_enabled;$('refresh-saved').disabled=!archiveEnabled;$('archive-status').textContent=archiveEnabled?'Owner-only archive enabled at startup.':'Disk archive off. History remains in browser memory.';if(config.policy)$('policy-note').textContent=`${config.policy} GET body cap: ${config.body_limit} bytes.`;if(config.domain||config.diagnostics)showView('traces');if(archiveEnabled)await loadSaved(); }
  catch (error) { connectionError=`Cannot load initial filter: ${error.message}`; renderNotice(); return; }
  poll();
 }
@@ -224,22 +231,22 @@ function showView(view){
  $('page-title').textContent={packets:'Packets',flows:'Connections',traces:'Investigate a domain'}[view];
  $('page-subtitle').textContent=view==='traces'?'From name resolution to the response. One step at a time.':'A little context for every connection.';
  for(const button of document.querySelectorAll('.sidebar [data-view]')){if(button.dataset.view===view)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');}
- $('export').hidden=view!=='packets';$('pause').hidden=view!=='packets';
+ $('export').hidden=view!=='packets';$('export-pcap').hidden=view!=='packets';$('pause').hidden=view!=='packets';
  if(view==='flows')loadFlows();
  if($('commands').open)$('commands').close();
 }
 for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>showView(button.dataset.view);
 $('palette-button').onclick=()=>$('commands').showModal();$('close-commands').onclick=()=>$('commands').close();
-$('clear-connection').onclick=()=>{connectionIds=null;domainAddresses=null;$('clear-connection').hidden=true;render();};
+$('clear-connection').onclick=()=>{connectionIds=null;selectionNote='';$('clear-connection').hidden=true;render();};
 async function loadFlows(){
  try{
   const response=await fetch('api/flows',{cache:'no-store',signal:AbortSignal.timeout(6000)});if(!response.ok)throw Error(`HTTP ${response.status}`);
-  const result=await response.json();$('flows-status').textContent=`${result.flows.length} connections in the engine's retained packet window. Counters are not lifetime session totals.`;
+  const result=await response.json();$('flows-status').textContent=`${result.flows.length} sessions · ${result.sessions_evicted||0} summaries evicted · ${result.scope}. Packet selection is limited to the retained capture window.`;
   const fragment=document.createDocumentFragment();
   for(const flow of result.flows){
    const row=node('tr');row.tabIndex=0;
-   for(const value of [flow.protocol,flow.source,flow.destination,flow.packets,number(flow.bytes),((flow.last-flow.first)*1000).toFixed(1)+' ms',flow.state]){const cell=node('td',String(value));cell.title=String(value);row.append(cell);}
-   const select=()=>{connectionIds=new Set(flow.packet_ids);domainAddresses=null;protocol='ALL';$('filter').value='';paused=false;$('pause').textContent='Ⅱ Pause view';$('pause').setAttribute('aria-pressed','false');$('clear-connection').hidden=false;showView('packets');renderStats();render();};
+   for(const value of [flow.protocol,flow.source,flow.destination,flow.packets,number(flow.bytes),flow.first==null||flow.last==null?'Unavailable':((flow.last-flow.first)*1000).toFixed(1)+' ms',flow.state]){const cell=node('td',String(value));cell.title=String(value);row.append(cell);}
+   const select=()=>{$('session-details').replaceChildren(node('h3',flow.id),technicalFields(Object.entries(flow).map(([key,value])=>[key,typeof value==='object'?JSON.stringify(value,null,2):String(value)])));const open=node('button','View retained session packets');open.onclick=()=>selectPackets(flow.packet_ids);$('session-details').append(open);};
    row.onclick=select;row.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();select();}};fragment.append(row);
   }
   $('flows').replaceChildren(fragment);
@@ -253,29 +260,63 @@ function technicalFields(fields){
 function renderTrace(report){
  const result=$('trace-result');result.replaceChildren();
  const summary=node('div',undefined,'trace-summary');summary.append(node('h2',report.domain),node('span',`${report.elapsed_ms.toFixed(0)} ms wall time`,'pill'));
- const exportButton=node('button','Export trace JSON');exportButton.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='pkt-investigation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};summary.append(exportButton);
- const correlate=node('button','View captured traffic');correlate.onclick=()=>{domainAddresses=report.addresses;connectionIds=null;protocol='ALL';$('filter').value='';paused=false;$('pause').textContent='Ⅱ Pause view';$('pause').setAttribute('aria-pressed','false');$('clear-connection').hidden=false;showView('packets');renderStats();render();};summary.append(correlate);result.append(summary);
+ const exportButton=node('button','Export trace JSON');exportButton.onclick=async()=>{try{const sanitized=await api('api/reports/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});const url=URL.createObjectURL(new Blob([JSON.stringify(sanitized,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='pkt-investigation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){$('trace-progress').textContent=`Export failed: ${error.message}`;}};summary.append(exportButton);
+ const correlate=node('button','View socket/time-matched packets');correlate.disabled=!report.correlation;correlate.onclick=()=>selectPackets(report.correlation.packet_ids||[]);summary.append(correlate);
+ const save=node('button','Save report');save.disabled=!archiveEnabled;save.onclick=async()=>{try{await api('api/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});await loadSaved();$('archive-status').textContent='Report saved with archive redaction.';}catch(error){$('archive-status').textContent=`Save failed: ${error.message}`;}};summary.append(save);result.append(summary);
+ if(report.correlation){const evidence=report.correlation,summary=node('p',`${evidence.packet_ids?.length||0} retained matched packets · ${evidence.attempts?.length||0} socket/time windows · ${evidence.evidence_incomplete===false?'No known capture gaps':'Incomplete or unavailable evidence'} · ${evidence.kernel_dropped??'Unknown'} kernel drops`,'hint');summary.id='correlation-summary';const details=node('details',undefined,'stage');details.id='correlation-details';details.append(node('summary','Advanced correlation evidence'),technicalFields(Object.entries(evidence).map(([key,value])=>[key,typeof value==='object'?JSON.stringify(value,null,2):String(value)])));result.append(summary,node('p',evidence.note||evidence.scope||'Bidirectional actual HTTPS socket pairs and capture time only. DNS lookup is not exact wire attribution.','hint'),details);}
+ else result.append(node('p','Historical/imported report: prior packet IDs are unavailable and cannot select current capture packets. No new probes are sent when reopening.','hint'));
+ for(const [label,key] of [['Request','request'],['Connection attempts','connection_attempts'],['DNS observations','dns_observations'],['Redirect legs','legs'],['Redirects','redirects']])if(report[key]){const details=node('details',undefined,'stage');details.append(node('summary',label),technicalFields([[label,JSON.stringify(report[key],null,2)]]));result.append(details);}
  const grid=node('div',undefined,'trace-grid'),timeline=node('section',undefined,'trace-card'),route=node('section',undefined,'trace-card');
  const heading=node('div',undefined,'trace-card-heading'),expand=node('button','Expand all');
  heading.append(node('h3','Request timeline'),expand);timeline.append(heading,node('p',`Selected IP: ${report.target||'none'} · Addresses: ${report.addresses.join(', ')}`,'hint'),node('p','Select a phase to inspect its technical evidence.','hint'));
  const updateExpand=()=>{expand.textContent=[...timeline.querySelectorAll('details.stage')].every(item=>item.open)?'Collapse all':'Expand all';};
  expand.onclick=()=>{const items=[...timeline.querySelectorAll('details.stage')],open=!items.every(item=>item.open);for(const item of items)item.open=open;updateExpand();};
  const maximum=Math.max(1,...report.stages.map(s=>s.ms));
- for(const stage of report.stages){const item=node('details',undefined,`stage ${stage.ok?'':'error'}`),line=node('summary',undefined,'stage-line'),title=node('span',undefined,'stage-title');item.dataset.stage=stage.name;title.append(node('span',`${stage.ok?'✓':'×'} ${stage.name}`),node('span',stage.detail,'stage-subtitle'));line.append(title,node('span',`${stage.ms.toFixed(1)} ms`,'stage-time'));const bar=node('div',undefined,'stage-bar'),fill=node('span');fill.style.width=`${Math.max(1,stage.ms/maximum*100)}%`;bar.append(fill);item.append(line,bar,technicalFields(stage.fields));item.addEventListener('toggle',updateExpand);timeline.append(item);}
+ const occurrences=new Map();
+ for(const [index,stage] of report.stages.entries()){const occurrence=(occurrences.get(stage.name)||0)+1;occurrences.set(stage.name,occurrence);const repeated=report.stages.filter(s=>s.name===stage.name).length>1;const item=node('details',undefined,`stage ${stage.ok?'':'error'}`),line=node('summary',undefined,'stage-line'),title=node('span',undefined,'stage-title');item.dataset.stage=stage.name;item.dataset.stageIndex=String(index);title.append(node('span',`${stage.ok?'✓':'×'} ${stage.name}${repeated?` · occurrence ${occurrence}`:''}`),node('span',stage.detail,'stage-subtitle'));line.append(title,node('span',`${stage.ms.toFixed(1)} ms`,'stage-time'));const bar=node('div',undefined,'stage-bar'),fill=node('span');fill.style.width=`${Math.max(1,stage.ms/maximum*100)}%`;bar.append(fill);item.append(line,bar,technicalFields(stage.fields));item.addEventListener('toggle',updateExpand);timeline.append(item);}
  timeline.append(node('p','Independent step timings. HTTP includes first-byte time. This verifies a normal TLS connection; captured encrypted payloads are not decrypted.','hint trace-note'));
  if(report.request_error)timeline.append(node('p',report.request_error,'error-text trace-note'));
  route.append(node('h3','Network route'),node('p',report.route_note,'hint'));
  const configuration=node('details',undefined,'probe-details');configuration.append(node('summary','Probe configuration'),technicalFields(report.route_fields));route.append(configuration);
  if(report.route_error)route.append(node('p',report.route_error,'error-text trace-note'));
- if(report.hops.length){const table=node('table',undefined,'route-table'),head=node('thead'),titles=node('tr');for(const text of ['Hop','Router','RTT','Result'])titles.append(node('th',text));head.append(titles);const body=node('tbody');for(const hop of report.hops){const row=node('tr');for(const text of [hop.ttl,hop.address||'*',hop.ms===null?'—':hop.ms.toFixed(1)+' ms']){const cell=node('td',String(text));cell.title=String(text);row.append(cell);}const status=node('td',hop.status,'hop-action'),inspect=node('button','Inspect','hop-inspect'),evidence=node('tr',undefined,'hop-evidence'),cell=node('td');cell.colSpan=4;evidence.id=`hop-evidence-${hop.ttl}`;evidence.hidden=true;cell.append(technicalFields([['TTL',String(hop.ttl)],['Responder',hop.address||'No responder address'],['RTT',hop.ms===null?'Not measured (no reply)':hop.ms.toFixed(1)+' ms'],['ICMP type',hop.icmp_type==null?'No ICMP type reported':String(hop.icmp_type)],['ICMP code',hop.icmp_code==null?'No ICMP code reported':String(hop.icmp_code)],['Outcome',hop.status]]));evidence.append(cell);inspect.setAttribute('aria-label',`Inspect hop ${hop.ttl}`);inspect.setAttribute('aria-expanded','false');inspect.setAttribute('aria-controls',evidence.id);inspect.onclick=()=>{evidence.hidden=!evidence.hidden;inspect.setAttribute('aria-expanded',String(!evidence.hidden));};status.append(inspect);row.append(status);body.append(row,evidence);}table.append(head,body);const scroll=node('div',undefined,'route-scroll');scroll.append(table);route.append(scroll);const reached=report.hops.some(h=>h.status==='destination reached');route.append(node('p',reached?'Destination answered the UDP probe.':'Destination not confirmed. Timeouts or filtered ICMP replies do not prove a broken route.','hint trace-note'));}
+ if(report.hops.length){const table=node('table',undefined,'route-table'),head=node('thead'),titles=node('tr');for(const text of ['Hop','Router','RTT','Result'])titles.append(node('th',text));head.append(titles);const body=node('tbody');for(const hop of report.hops){const row=node('tr');for(const text of [hop.ttl,hop.address||'*',hop.ms==null?'—':hop.ms.toFixed(1)+' ms']){const cell=node('td',String(text));cell.title=String(text);row.append(cell);}const status=node('td',hop.status,'hop-action'),inspect=node('button','Inspect','hop-inspect'),evidence=node('tr',undefined,'hop-evidence'),cell=node('td');cell.colSpan=4;evidence.id=`hop-evidence-${hop.ttl}`;evidence.hidden=true;cell.append(technicalFields([['TTL',String(hop.ttl)],['Responder',hop.address||'No responder address'],['RTT',hop.ms==null?'Not measured (no reply)':hop.ms.toFixed(1)+' ms'],['ICMP type',hop.icmp_type==null?'No ICMP type reported':String(hop.icmp_type)],['ICMP code',hop.icmp_code==null?'No ICMP code reported':String(hop.icmp_code)],['Outcome',hop.status]]));evidence.append(cell);inspect.setAttribute('aria-label',`Inspect hop ${hop.ttl}`);inspect.setAttribute('aria-expanded','false');inspect.setAttribute('aria-controls',evidence.id);inspect.onclick=()=>{evidence.hidden=!evidence.hidden;inspect.setAttribute('aria-expanded',String(!evidence.hidden));};status.append(inspect);row.append(status);body.append(row,evidence);}table.append(head,body);const scroll=node('div',undefined,'route-scroll');scroll.append(table);route.append(scroll);const reached=report.hops.some(h=>h.status==='destination reached');route.append(node('p',reached?'Destination answered the UDP probe.':'Destination not confirmed. Timeouts or filtered ICMP replies do not prove a broken route.','hint trace-note'));}
  grid.append(timeline,route);result.append(grid);
 }
 $('trace-form').onsubmit=async event=>{
  event.preventDefault();$('run-trace').disabled=true;$('trace-progress').textContent='Investigating: DNS, verified HTTPS and router probes. This can take around 30 seconds…';$('trace-result').replaceChildren();
- try{const response=await fetch('api/trace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domain:$('domain').value}),signal:AbortSignal.timeout(45000)});const report=await response.json();if(!response.ok)throw Error(report.error||`HTTP ${response.status}`);traceHistory.unshift(report);traceHistory=traceHistory.slice(0,8);$('trace-history').replaceChildren();for(const previous of traceHistory){const button=node('button',previous.domain);button.onclick=()=>renderTrace(previous);$('trace-history').append(button);}renderTrace(report);$('trace-progress').textContent=report.request_error?'Finished with an HTTPS error; see evidence below.':'Investigation complete. Route limitations, if any, are shown separately.';}
+ try{const report=await api('api/trace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domain:$('domain').value,method:$('request-method').value,max_redirects:Number($('redirect-limit').value)})});remember(report);$('trace-progress').textContent=report.request_error?'Finished with an HTTPS error; see evidence below.':'Investigation complete. Route limitations, if any, are shown separately.';}
  catch(error){$('trace-progress').textContent=`Investigation failed: ${error.message}`;}
  finally{$('run-trace').disabled=false;}
 };
+async function api(path,options={}){
+ const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(90000),...options});
+ const data=await response.json();if(!response.ok)throw Error(data.error||`HTTP ${response.status}`);return data;
+}
+async function selectPackets(ids){try{const selection=await api('api/packets/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});const known=new Map(packets.map(packet=>[packet.id,packet]));for(const packet of selection.packets)known.set(packet.id,packet);packets=[...known.values()].sort((a,b)=>a.id-b.id).slice(-maxPackets);connectionIds=new Set(ids);protocol='ALL';$('filter').value='';paused=false;following=false;$('pause').textContent='Ⅱ Pause view';$('pause').setAttribute('aria-pressed','false');$('clear-connection').hidden=false;selectionNote=selection.missing?`${selection.missing} selected packet IDs are no longer retained. Evidence is incomplete.`:'';showView('packets');renderStats();render();}catch(error){connectionError=`Cannot select captured evidence: ${error.message}`;renderNotice();}}
+function remember(report){traceHistory.unshift(report);traceHistory=traceHistory.slice(0,8);$('trace-history').replaceChildren();for(const previous of traceHistory){const button=node('button',previous.domain);button.onclick=()=>renderTrace(previous);$('trace-history').append(button);}renderTrace(report);}
+$('export-pcap').onclick=async()=>{try{const response=await fetch('api/capture.pcap',{cache:'no-store'});if(!response.ok){const error=await response.json();throw Error(error.error||`HTTP ${response.status}`);}const url=URL.createObjectURL(await response.blob()),a=node('a');a.href=url;a.download='pkt-retained-window.pcap';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);connectionError='PCAP exported from exact server-retained bytes (all retained packets, not browser filters).';renderNotice();}catch(error){connectionError=`PCAP export failed: ${error.message}`;renderNotice();}};
+$('import-report').onclick=()=>$('report-file').click();
+$('report-file').onchange=async()=>{try{const file=$('report-file').files[0];if(!file)return;if(file.size>2*1024*1024)throw Error('Report exceeds 2 MiB limit');const report=await api('api/reports/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.text()});remember(report);$('trace-progress').textContent='Imported validated report. Historical packet IDs do not identify the current capture.';}catch(error){$('trace-progress').textContent=`Import failed: ${error.message}`;}finally{$('report-file').value='';}};
+async function loadSaved(){
+ try{
+  const result=await api('api/reports');$('saved-reports').replaceChildren();
+  for(const saved of result.reports){
+   const group=node('span'),open=node('button',`${saved.domain||saved.id} · ${new Date(saved.saved_at_unix_ms).toLocaleString()}`),compare=node('button',`Compare ${saved.id}`),exportSaved=node('button','Export saved');open.title=saved.id;
+   open.onclick=async()=>{try{remember(await api(`api/reports/${encodeURIComponent(saved.id)}`));}catch(error){$('archive-status').textContent=`Open failed: ${error.message}`;}};
+   exportSaved.onclick=async()=>{try{const envelope=await api(`api/reports/${encodeURIComponent(saved.id)}/export`),url=URL.createObjectURL(new Blob([JSON.stringify(envelope,null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='pkt-saved-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){$('archive-status').textContent=`Export failed: ${error.message}`;}};
+   compare.onclick=async()=>{
+    comparisonIds.push(saved.id);comparisonIds=comparisonIds.slice(-2);$('comparison').textContent=`Selected ${comparisonIds.length}/2 reports for comparison`;
+    if(comparisonIds.length!==2)return;
+    try{
+     const comparison=await api('api/reports/compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({left:comparisonIds[0],right:comparisonIds[1]})});
+     $('comparison').replaceChildren(node('h3',comparison.timings_comparable?'Like-for-like request timing comparison':'Not like-for-like: timing differences are contextual only'),node('p',comparison.comparison_note,'hint'),technicalFields(Object.entries(comparison).map(([key,value])=>[key,typeof value==='object'?JSON.stringify(value,null,2):String(value)])));
+    }catch(error){$('comparison').textContent=`Comparison failed: ${error.message}`;}
+   };
+   group.append(open,compare,exportSaved);$('saved-reports').append(group);
+  }
+ }catch(error){$('archive-status').textContent=`Cannot load saved reports: ${error.message}`;}
+}
+$('refresh-saved').onclick=loadSaved;
 init();
 </script>
 </body>

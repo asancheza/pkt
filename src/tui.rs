@@ -100,7 +100,11 @@ pub fn run(
                 )), areas[2]);
             let rows = visible.iter().map(|p| Row::new(vec![
                 Cell::from(p.id.to_string()),
-                Cell::from(format!("{:.3}", p.timestamp % 86400.0)),
+                Cell::from(if p.timestamp.is_finite() {
+                    format!("{:.3}", p.timestamp % 86400.0)
+                } else {
+                    "unavailable".into()
+                }),
                 Cell::from(p.source.as_str()), Cell::from(p.destination.as_str()),
                 Cell::from(p.protocol.as_str()).style(Style::default().fg(color(&p.protocol))),
                 Cell::from(p.length.to_string()), Cell::from(p.info.as_str()),
