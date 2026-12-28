@@ -7,13 +7,13 @@ Captura propia en Linux usando `AF_PACKET`: no ejecuta `tcpdump`, no enlaza
 ## Compilar y ejecutar en Linux
 
 Binarios estaticos para Linux amd64 y arm64 en
-[Releases](https://github.com/asancheza/pkt/releases/tag/v0.2.1).
+[Releases](https://github.com/asancheza/pkt/releases/tag/v0.3.0).
 El instalador descarga mediante HTTPS, comprueba SHA256SUMS e instala en
 `~/.local/bin`, sin sudo ni permisos de captura:
 
 ```sh
 curl -fL --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/asancheza/pkt/v0.2.1/install.sh -o install-pkt.sh
+  https://raw.githubusercontent.com/asancheza/pkt/v0.3.0/install.sh -o install-pkt.sh
 # Revisa el script antes de ejecutarlo.
 sh install-pkt.sh
 pkt --trace google.com --web
@@ -120,6 +120,16 @@ Cada solicitud activa DNS, HTTPS y sondas de red; no es captura pasiva.
 Los redirects se muestran sin seguirlos; no carga recursos ni descifra trafico
 capturado. El tiempo HTTP incluye el del primer byte. El historial conserva
 ocho informes solo en memoria del navegador; puede exportarse JSON.
+
+Cada fase de la investigacion tiene un **inspector desplegable**: direcciones
+resueltas y politica DNS, endpoint/puerto TCP, SNI, version y cipher suite TLS,
+ALPN y datos del certificado (subject, issuer, validez, SAN y serial).
+HTTP incluye la peticion enviada, cabeceras finales, bytes e informativas.
+Las cookies, autorizaciones, nonces CSP y cabeceras con token/api-key/secret se redactan
+antes de enviarse al navegador o exportarse; revisa los demas campos antes
+de compartir. No se inventan TTLs DNS ni una cadena CNAME: el resolver del
+sistema no los expone. En Linux cada salto permite inspeccionar tipo y codigo
+ICMP recibidos, sin sustituir una ausencia de respuesta por datos ficticios.
 
 Connections agrupa TCP/UDP bidireccionalmente por endpoints, muestra bytes,
 numero de paquetes, intervalo y flags observados, y permite abrir sus paquetes.

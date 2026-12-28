@@ -30,7 +30,7 @@
   </header>
   <main id="main">
     <section class="hero container" aria-labelledby="hero-title">
-      <a class="release-pill" href="https://github.com/asancheza/pkt/releases/tag/v0.2.1"><span class="release-tag">v0.2.1</span> Connect the dots. <span aria-hidden="true">→</span></a>
+      <a class="release-pill" href="https://github.com/asancheza/pkt/releases/tag/v0.3.0"><span class="release-tag">v0.3.0</span> Inspect every phase. <span aria-hidden="true">→</span></a>
       <h1 id="hero-title">Every packet.<br><span>A clearer picture.</span></h1>
       <p class="hero-copy">From the socket to the response.<br class="desktop-break"> Capture traffic, connect the evidence, and investigate a domain.</p>
       <div class="hero-actions"><a class="button button-primary" href="#quickstart">Get pkt for Linux <span aria-hidden="true">→</span></a><a class="text-link" href="https://github.com/asancheza/pkt">Explore the source <span aria-hidden="true">↗</span></a></div>
@@ -47,8 +47,8 @@
         </div>
         <div id="packets-preview" class="real-panel" role="tabpanel" aria-labelledby="packets-tab"><img class="real-preview" src="images/packets.png" width="1440" height="1060" alt="The actual pkt packet explorer showing ten generated offline packets, decoded layers and hex bytes."></div>
         <div id="connections-preview" class="real-panel" role="tabpanel" aria-labelledby="connections-tab" hidden><img class="real-preview" src="images/connections.png" width="1440" height="1060" alt="The actual pkt Connections view grouping generated TCP and UDP traffic into three bidirectional connections." loading="lazy"></div>
-        <div id="trace-preview" class="real-panel" role="tabpanel" aria-labelledby="trace-tab" hidden><img class="real-preview" src="images/investigation.png" width="1440" height="1340" alt="A real google.com investigation with DNS, TCP, verified TLS, first-byte timing and a redirect that is not followed; the macOS route limitation is explicit." loading="lazy"></div>
-        <figcaption id="preview-caption">Real application screenshots, not mockups. Packets and connections use a generated offline PCAP with documentation addresses. Investigation is a real HTTPS request on macOS; router-hop probes require Linux. Timings are illustrative observations, not benchmarks.</figcaption>
+        <div id="trace-preview" class="real-panel" role="tabpanel" aria-labelledby="trace-tab" hidden><img class="real-preview" src="images/investigation-details.png" width="1440" alt="A real google.com investigation with its TLS phase expanded: negotiated protocol and cipher, ALPN and peer certificate details. Router-hop probes require Linux." loading="lazy"></div>
+        <figcaption id="preview-caption">Real application screenshots, not mockups. Packets and connections use a generated offline PCAP. Investigation is a real HTTPS request on macOS; router probes require Linux. Timings are observations, not benchmarks. Open full size: <a href="images/investigation-details.png">TLS inspector ↗</a> · <a href="images/investigation-http.png">HTTP inspector ↗</a>.</figcaption>
       </figure>
     </section>
     <section class="principles container" aria-label="Design principles"><span>Built for a closer look.</span><div><span><i aria-hidden="true">⌘</i> Keyboard-first</span><span><i aria-hidden="true">◇</i> Local by design</span><span><i aria-hidden="true">⎇</i> One Rust binary</span><span><i aria-hidden="true">⊞</i> Linux-native</span></div></section>
@@ -60,7 +60,7 @@
         <article class="feature-card"><div class="feature-visual keys-visual" aria-hidden="true"><kbd>DNS</kbd><kbd>TCP</kbd><kbd>TLS</kbd><kbd class="wide-key">HTTP</kbd><span>Separate request timing from network hops.</span></div><span class="feature-number">03 / INVESTIGATE</span><h3>A domain.<br>A measurable journey.</h3><p>Enter google.com for DNS, TCP, verified TLS, first byte and HTTP status. Linux UDP probes show responding routers separately. No fake hops or decrypted capture claims.</p></article>
       </div>
       <div class="detail-grid">
-        <article><span class="detail-icon" aria-hidden="true">⌕</span><h3>A workspace that stays focused.</h3><p>Sidebar navigation, command palette, resizable inspectors and local display filters. Ctrl-K or Cmd-K to jump between views.</p></article>
+        <article><span class="detail-icon" aria-hidden="true">⌕</span><h3>Open the evidence behind each phase.</h3><p>Expand DNS, TCP, TLS and HTTP for addresses, certificate identity, negotiated protocol and response headers. Sensitive headers are redacted before export.</p></article>
         <article><span class="detail-icon" aria-hidden="true">↺</span><h3>Revisit an offline capture.</h3><p>Classic PCAP support without capture permissions. Generate the same demonstration file with the included Python example.</p></article>
         <article><span class="detail-icon" aria-hidden="true">↗</span><h3>Take the context with you.</h3><p>Export retained matching packets or a complete investigation report as JSON. Recent investigations stay in browser memory only.</p></article>
       </div>
@@ -77,9 +77,9 @@
       </div>
     </div></section>
     <section id="quickstart" class="section container quickstart-section" aria-labelledby="quickstart-title">
-      <div class="quickstart-copy"><p class="eyebrow"><span></span> LINUX AMD64 + ARM64</p><h2 id="quickstart-title">One binary.<br>A clearer first step.</h2><p>Static Linux releases, checksums and a small installer. No sudo, account or capture permission needed for a domain investigation.</p><p class="fine-print">Review the script before running it. SHA256SUMS detects corruption, not an independent publisher signature.</p><a class="text-link" href="https://github.com/asancheza/pkt/releases/tag/v0.2.1">Download binaries &amp; checksums ↗</a></div>
+      <div class="quickstart-copy"><p class="eyebrow"><span></span> LINUX AMD64 + ARM64</p><h2 id="quickstart-title">One binary.<br>A clearer first step.</h2><p>Static Linux releases, checksums and a small installer. No sudo, account or capture permission needed for a domain investigation.</p><p class="fine-print">Review the script before running it. SHA256SUMS detects corruption, not an independent publisher signature.</p><a class="text-link" href="https://github.com/asancheza/pkt/releases/tag/v0.3.0">Download binaries &amp; checksums ↗</a></div>
       <div><div class="code-window"><div class="code-title"><span>Linux / installs to ~/.local/bin</span><button type="button" class="copy-button" data-copy="quickstart-code" hidden>Copy</button></div><pre><code id="quickstart-code">curl -fL --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/asancheza/pkt/v0.2.1/install.sh \
+  https://raw.githubusercontent.com/asancheza/pkt/v0.3.0/install.sh \
   -o install-pkt.sh
 # Review install-pkt.sh first.
 sh install-pkt.sh
@@ -92,7 +92,7 @@ sh install-pkt.sh
     </div></section>
     <section class="closing container"><img src="favicon.svg" alt="" width="42" height="42"><h2>Less mystery.<br>More signal.</h2><p>Your network has a story. Follow the evidence.</p><a class="button button-primary" href="#quickstart">Get started with pkt →</a></section>
   </main>
-  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="https://github.com/asancheza/pkt">Source</a><a href="guide.html">Documentation</a><a href="guide.html#privacy">Privacy</a></div><span class="footer-meta">v0.2.1 <span>·</span> Project website, not a capture service.</span></footer>
+  <footer class="site-footer container"><div><a class="brand" href="index.html"><img src="favicon.svg" width="25" height="25" alt=""><span>pkt</span></a><p>Rust at the core. Linux on the wire.</p></div><div class="footer-links"><a href="https://github.com/asancheza/pkt">Source</a><a href="guide.html">Documentation</a><a href="guide.html#privacy">Privacy</a></div><span class="footer-meta">v0.3.0 <span>·</span> Project website, not a capture service.</span></footer>
   <div id="site-status" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
